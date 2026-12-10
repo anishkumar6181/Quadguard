@@ -1,0 +1,799 @@
+import { useState } from "react";
+import {
+  BellRing,
+  CameraOff,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Filter,
+  Radar,
+  RefreshCw,
+  Sparkles,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { formatTimestamp } from "../utils/format";
+
+export function SyncStatusBadge({
+  lastUpdated,
+  error,
+  isStale,
+  isRefreshing,
+  onRefresh,
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {error ? (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
+          <WifiOff size={14} />
+          {isStale ? "Connection Lost (Stale Data)" : "Connection Unavailable"}
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700">
+          <span className="h-2 w-2 rounded-full bg-green-500" />
+          Live AWS Sync
+        </span>
+      )}
+
+      <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500 shadow-sm">
+        <Clock size={13} className="text-slate-400" />
+        {lastUpdated
+          ? `Updated ${lastUpdated.toLocaleTimeString("en-IN", {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })}`
+          : "Waiting for sync"}
+      </span>
+
+      {onRefresh && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={isRefreshing}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-60"
+        >
+          <RefreshCw
+            size={13}
+            className={isRefreshing ? "animate-spin text-blue-600" : "text-slate-500"}
+          />
+          Refresh
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ConnectionErrorBanner({ error, isStale, onRetry }) {
+  if (!error) return null;
+
+  return (
+    <div
+      className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+        isStale
+          ? "border-amber-200 bg-amber-50 text-amber-800"
+          : "border-red-200 bg-red-50 text-red-700"
+      }`}
+    >
+      <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+        <WifiOff size={18} className="mt-0.5 shrink-0" />
+        <div>
+          <p className="font-semibold">
+            {isStale
+              ? "Live update failed — showing last synced data"
+              : "Unable to connect to QuadGuard backend"}
+          </p>
+          <p className="mt-0.5 opacity-90">{error}</p>
+        </div>
+      </div>
+
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="w-fit rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100"
+        >
+          Retry Sync
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function InspectionMetricsBar({ counters }) {
+  const items = [
+    {
+      label: "Unique Inspections",
+      value: counters?.totalUniqueInspections ?? 0,
+      tone: "text-slate-800 bg-slate-50",
+    },
+    {
+      label: "Processed",
+      value: counters?.processedInspections ?? 0,
+      tone: "text-blue-700 bg-blue-50",
+    },
+    {
+      label: "Baseline",
+      value: counters?.baselineInspections ?? 0,
+      tone: "text-indigo-700 bg-indigo-50",
+    },
+    {
+      label: "Rejected",
+      value: counters?.rejectedInspections ?? 0,
+      tone: "text-red-700 bg-red-50",
+    },
+    {
+      label: "Skipped",
+      value: counters?.skippedInspections ?? 0,
+      tone: "text-amber-700 bg-amber-50",
+    },
+    {
+      label: "Duplicates",
+      value: counters?.duplicates ?? 0,
+      tone: "text-slate-700 bg-slate-100",
+    },
+  ];
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-bold text-slate-800">
+            Inspection Pipeline Breakdown
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Processed inspection counts from AWS DynamoDB
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {items.map((item) => (
+          <div
+            key={item.label}
+            className={`rounded-xl px-4 py-3 ${item.tone}`}
+          >
+            <p className="text-xs font-medium opacity-80">{item.label}</p>
+            <p className="mt-1 text-2xl font-bold">{item.value}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AiInspectionResultsCard({ inspections = [] }) {
+  const aiItems = inspections.filter(
+    (item) =>
+      item.normalized_status === "processed" ||
+      item.nova_valid !== null ||
+      item.stage_seen ||
+      item.changes?.length > 0 ||
+      item.image_issues?.length > 0
+  );
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="mb-5 flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">
+            AI Inspection Results
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Amazon Nova analysis, confidence, stages and image quality
+          </p>
+        </div>
+        <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
+          <Sparkles size={20} />
+        </div>
+      </div>
+
+      {aiItems.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
+          <Sparkles size={28} className="mx-auto text-slate-300" />
+          <p className="mt-3 text-sm font-semibold text-slate-600">
+            No AI inspection results available
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            AI comparison results will appear once inspections are processed.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {aiItems.slice(0, 5).map((item) => {
+            const validAi = item.nova_valid === true;
+            return (
+              <div
+                key={item.capture_id}
+                className="rounded-xl border border-slate-100 p-4 transition hover:bg-slate-50"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-slate-800">
+                      {item.viewpoint_id?.toUpperCase() || item.capture_id}
+                    </span>
+                    <span className="text-xs text-slate-400">
+                      {item.round_id?.toUpperCase() || "-"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        validAi
+                          ? "bg-green-50 text-green-700"
+                          : "bg-red-50 text-red-700"
+                      }`}
+                    >
+                      {validAi ? "Nova Valid" : "AI Invalid / Failed"}
+                    </span>
+
+                    {item.ai_mode && (
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                        {item.ai_mode}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs text-slate-600 sm:grid-cols-3">
+                  <div>
+                    <span className="text-slate-400">Stage: </span>
+                    <span className="font-medium text-slate-700">
+                      {item.stage_seen || "N/A"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Change: </span>
+                    <span className="font-medium text-slate-700">
+                      {item.change === true
+                        ? "Detected"
+                        : item.change === false
+                          ? "None"
+                          : String(item.change ?? "N/A")}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Confidence: </span>
+                    <span className="font-medium text-slate-700">
+                      {item.confidence !== null
+                        ? `${Math.round(
+                            item.confidence <= 1
+                              ? item.confidence * 100
+                              : item.confidence
+                          )}%`
+                        : "N/A"}
+                    </span>
+                  </div>
+                </div>
+
+                {(item.changes?.length > 0 || item.reason) && (
+                  <p className="mt-2 text-xs leading-5 text-slate-600">
+                    {item.changes?.length > 0
+                      ? `Findings: ${item.changes.join(", ")}`
+                      : item.reason}
+                  </p>
+                )}
+
+                {item.image_issues?.length > 0 && (
+                  <p className="mt-1.5 text-xs font-medium text-amber-700">
+                    Image issues: {item.image_issues.join(", ")}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function LidarMonitoringCard({ lidar }) {
+  const summary = lidar?.summary || {};
+  const readings = lidar?.latestByViewpoint || lidar?.items || [];
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="mb-5 flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">
+            LiDAR Monitoring
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Sensor health, depth changes and camera–LiDAR agreement
+          </p>
+        </div>
+        <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
+          <Radar size={20} />
+        </div>
+      </div>
+
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-[11px] text-slate-500">Avg Valid %</p>
+          <p className="mt-1 text-lg font-bold text-slate-800">
+            {summary.avgValidPct !== null && summary.avgValidPct !== undefined
+              ? `${summary.avgValidPct}%`
+              : "N/A"}
+          </p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-[11px] text-slate-500">Movement Detected</p>
+          <p className="mt-1 text-lg font-bold text-slate-800">
+            {summary.movedCount ?? 0}
+          </p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-[11px] text-slate-500">Sensor Faults</p>
+          <p className="mt-1 text-lg font-bold text-slate-800">
+            {summary.faultCount ?? 0}
+          </p>
+        </div>
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-[11px] text-slate-500">Readings</p>
+          <p className="mt-1 text-lg font-bold text-slate-800">
+            {summary.totalReadings ?? 0}
+          </p>
+        </div>
+      </div>
+
+      {readings.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center">
+          <Radar size={28} className="mx-auto text-slate-300" />
+          <p className="mt-3 text-sm font-semibold text-slate-600">
+            No LiDAR telemetry available
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {readings.slice(0, 6).map((item) => {
+            const healthy = ["ok", "valid", "healthy", "normal"].includes(
+              String(item.lidar_status || "").toLowerCase()
+            );
+            return (
+              <div
+                key={item.capture_id || item.viewpoint_id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-4 py-3 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-slate-800">
+                    {item.viewpoint_id?.toUpperCase() || item.capture_id}
+                  </span>
+                  <span className="ml-2 text-slate-400">
+                    Valid:{" "}
+                    {item.lidar_valid_pct !== null
+                      ? `${item.lidar_valid_pct}%`
+                      : "N/A"}{" "}
+                    · Depth Δ:{" "}
+                    {item.lidar_depth_change_m !== null
+                      ? `${item.lidar_depth_change_m}m`
+                      : "N/A"}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                      item.lidar_moved
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {item.lidar_moved === true
+                      ? "Moved"
+                      : item.lidar_moved === false
+                        ? "Static"
+                        : "Unknown"}
+                  </span>
+
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                      healthy
+                        ? "bg-green-50 text-green-700"
+                        : "bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {item.lidar_status || "Unknown"}
+                  </span>
+
+                  {item.camera_lidar && (
+                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
+                      Cam–LiDAR: {item.camera_lidar}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AlertsOverviewCard({ alerts = [] }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="mb-5 flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">
+            Alerts & Notifications
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            AWS alerts and ntfy phone delivery status
+          </p>
+        </div>
+        <div className="rounded-xl bg-amber-50 p-2.5 text-amber-600">
+          <BellRing size={20} />
+        </div>
+      </div>
+
+      {alerts.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
+          <CheckCircle2 size={28} className="mx-auto text-slate-300" />
+          <p className="mt-3 text-sm font-semibold text-slate-600">
+            No alerts recorded
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Unexpected changes and stalled work alerts will appear here.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {alerts.slice(0, 5).map((alert) => {
+            const phoneTone =
+              alert.phone_status === "sent"
+                ? "bg-green-50 text-green-700"
+                : alert.phone_status === "sent_late" ||
+                    alert.phone_status === "queued"
+                  ? "bg-amber-50 text-amber-700"
+                  : "bg-red-50 text-red-700";
+
+            return (
+              <div
+                key={alert.alert_id}
+                className="rounded-xl border border-slate-100 p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-800">
+                      {alert.title}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {alert.message}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                      {alert.type}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${phoneTone}`}
+                    >
+                      Phone: {alert.phone_status}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+                  <span>Status: {alert.status}</span>
+                  {alert.viewpoint_id && <span>VP: {alert.viewpoint_id}</span>}
+                  {alert.round_id && <span>Round: {alert.round_id}</span>}
+                  <span>{formatTimestamp(alert.created_at)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function InspectionHistorySection({
+  inspectionsData,
+  filters,
+  onFilterChange,
+  onPageChange,
+  rounds = [],
+  viewpoints = [],
+}) {
+  const [selectedInspection, setSelectedInspection] = useState(null);
+
+  const items = inspectionsData?.items || [];
+  const pagination = inspectionsData?.pagination || {
+    page: 1,
+    totalPages: 1,
+    total: 0,
+  };
+
+  const statusBadge = (item) => {
+    const s = item.normalized_status;
+    if (s === "processed" && item.nova_valid === true) {
+      return "bg-green-50 text-green-700";
+    }
+    if (s === "processed" && item.nova_valid !== true) {
+      return "bg-amber-50 text-amber-700";
+    }
+    if (s === "baseline") return "bg-blue-50 text-blue-700";
+    if (s === "rejected") return "bg-red-50 text-red-700";
+    return "bg-slate-100 text-slate-600";
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-col gap-4 border-b border-slate-100 p-6 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">
+            Inspection History
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Robot captures, viewpoints, stages and inspection outcomes
+          </p>
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Filter size={15} className="text-slate-400" />
+
+          <select
+            value={filters.round}
+            onChange={(e) => onFilterChange("round", e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
+          >
+            <option value="">All Rounds</option>
+            {rounds.map((r) => (
+              <option key={r.round_id} value={r.round_id}>
+                {r.round_id.toUpperCase()}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.viewpoint}
+            onChange={(e) => onFilterChange("viewpoint", e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
+          >
+            <option value="">All Viewpoints</option>
+            {viewpoints.map((vp) => (
+              <option key={vp.viewpoint_id} value={vp.viewpoint_id}>
+                {vp.viewpoint_id.toUpperCase()}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.status}
+            onChange={(e) => onFilterChange("status", e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
+          >
+            <option value="">All Statuses</option>
+            <option value="processed">Processed</option>
+            <option value="baseline">Baseline</option>
+            <option value="rejected">Rejected</option>
+            <option value="not_inspected">Skipped / Not Inspected</option>
+          </select>
+
+          <select
+            value={filters.change}
+            onChange={(e) => onFilterChange("change", e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
+          >
+            <option value="">All Changes</option>
+            <option value="true">Change Detected</option>
+            <option value="false">No Change</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <th className="px-5 py-3.5">Capture ID</th>
+              <th className="px-5 py-3.5">Robot</th>
+              <th className="px-5 py-3.5">Round / VP</th>
+              <th className="px-5 py-3.5">Stage</th>
+              <th className="px-5 py-3.5">Outcome</th>
+              <th className="px-5 py-3.5">Timestamp</th>
+              <th className="px-5 py-3.5 text-right">Details</th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-slate-100">
+            {items.length === 0 ? (
+              <tr>
+                <td
+                  colSpan="7"
+                  className="px-6 py-10 text-center text-sm text-slate-500"
+                >
+                  No inspection records match the selected filters.
+                </td>
+              </tr>
+            ) : (
+              items.map((item) => (
+                <tr
+                  key={item.capture_id}
+                  className="transition hover:bg-slate-50"
+                >
+                  <td className="px-5 py-4 font-mono text-xs font-semibold text-slate-800">
+                    {item.capture_id}
+                  </td>
+                  <td className="px-5 py-4 text-xs text-slate-600">
+                    {item.robot_id || "-"}
+                  </td>
+                  <td className="px-5 py-4 text-xs text-slate-600">
+                    {(item.round_id || "-").toUpperCase()} ·{" "}
+                    {(item.viewpoint_id || "-").toUpperCase()}
+                  </td>
+                  <td className="px-5 py-4 text-xs text-slate-700">
+                    {item.stage_seen || "-"}
+                  </td>
+                  <td className="px-5 py-4">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${statusBadge(
+                        item
+                      )}`}
+                    >
+                      {item.status}
+                      {item.normalized_status === "processed" &&
+                      item.nova_valid !== true
+                        ? " (AI Invalid)"
+                        : ""}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-xs text-slate-500">
+                    {formatTimestamp(item.timestamp || item.received_at)}
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedInspection(item)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+                    >
+                      <Eye size={13} />
+                      View
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Pagination */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3.5 text-xs text-slate-500">
+        <span>
+          Page {pagination.page} of {pagination.totalPages} ({pagination.total}{" "}
+          records)
+        </span>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={pagination.page <= 1}
+            onClick={() => onPageChange(pagination.page - 1)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={pagination.page >= pagination.totalPages}
+            onClick={() => onPageChange(pagination.page + 1)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+
+      {/* Inspection Detail Modal */}
+      {selectedInspection && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setSelectedInspection(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">
+                  Inspection Detail
+                </h3>
+                <p className="mt-1 font-mono text-xs text-slate-500">
+                  {selectedInspection.capture_id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedInspection(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center">
+                <CameraOff size={24} className="mx-auto text-slate-400" />
+                <p className="mt-2 text-xs font-semibold text-slate-700">
+                  Reference Photograph
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Unavailable — raw photographs are not stored in AWS.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center">
+                <CameraOff size={24} className="mx-auto text-slate-400" />
+                <p className="mt-2 text-xs font-semibold text-slate-700">
+                  Current Photograph
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Unavailable — raw photographs are not stored in AWS.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-3">
+              <div>
+                <span className="text-slate-400">Status</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {selectedInspection.status}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">AI Valid / Mode</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {String(selectedInspection.nova_valid ?? "N/A")} ·{" "}
+                  {selectedInspection.ai_mode || "N/A"}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Stage Seen</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {selectedInspection.stage_seen || "N/A"}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">LiDAR Valid %</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {selectedInspection.lidar_valid_pct !== null
+                    ? `${selectedInspection.lidar_valid_pct}%`
+                    : "N/A"}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Depth Change</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {selectedInspection.lidar_depth_change_m !== null
+                    ? `${selectedInspection.lidar_depth_change_m}m`
+                    : "N/A"}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Camera–LiDAR</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {selectedInspection.camera_lidar || "N/A"}
+                </p>
+              </div>
+            </div>
+
+            {selectedInspection.reason && (
+              <div className="mt-4 rounded-xl border border-slate-100 p-3 text-xs text-slate-600">
+                <span className="font-semibold text-slate-800">Reason: </span>
+                {selectedInspection.reason}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

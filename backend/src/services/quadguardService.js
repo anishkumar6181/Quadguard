@@ -208,17 +208,25 @@ export function normalizeViewpoint(rawItem) {
   const item = sanitizeRecord(rawItem);
   const viewpointId =
     item.viewpoint_id || String(item.id || "").replace(/^vp#/, "");
+  const historyList = Array.isArray(item.inspection_history)
+    ? item.inspection_history
+    : Array.isArray(item.history)
+      ? item.history
+      : [];
+  const lastInspection =
+    item.last_inspection ??
+    item.last ??
+    (historyList.length > 0 ? historyList[historyList.length - 1] : null);
 
   return {
     ...item,
     id: item.id || `vp#${viewpointId}`,
     viewpoint_id: viewpointId,
     name: item.name || item.label || viewpointId.toUpperCase(),
-    highest_verified_stage: item.highest_verified_stage || null,
-    last_inspection: item.last_inspection || null,
-    inspection_history: Array.isArray(item.inspection_history)
-      ? item.inspection_history
-      : []
+    highest_verified_stage:
+      item.highest_verified_stage ?? item.highest_stage ?? null,
+    last_inspection: lastInspection,
+    inspection_history: historyList
   };
 }
 
@@ -231,13 +239,25 @@ export function normalizeRound(rawItem) {
     item.progress ||
     null;
 
+  const rawCounters =
+    item.counters || item.counts || item.inspection_counters || null;
+  let counters = rawCounters;
+  if (rawCounters && typeof rawCounters === "object" && rawCounters.total === undefined) {
+    const total =
+      (parseNumber(rawCounters.baseline, 0) || 0) +
+      (parseNumber(rawCounters.processed, 0) || 0) +
+      (parseNumber(rawCounters.rejected, 0) || 0) +
+      (parseNumber(rawCounters.not_inspected ?? rawCounters.skipped, 0) || 0);
+    counters = { ...rawCounters, total };
+  }
+
   return {
     ...item,
     id: item.id || `round#${roundId}`,
     round_id: roundId,
     round_number: parseRoundNumber(roundId),
     date: item.date || item.timestamp || item.created_at || null,
-    counters: item.counters || item.inspection_counters || null,
+    counters,
     alert_ids: Array.isArray(item.alert_ids) ? item.alert_ids : [],
     progress: progressSnapshot
   };
@@ -618,9 +638,19 @@ export async function getInspections(filters = {}) {
   if (filters.change !== undefined && filters.change !== "") {
     const targetChange = String(filters.change).trim().toLowerCase();
     if (["true", "yes", "1", "changed"].includes(targetChange)) {
-      items = items.filter((i) => i.change === true || i.changes.length > 0);
+      items = items.filter(
+        (i) =>
+          i.change === true ||
+          String(i.change || "").toLowerCase() === "changed" ||
+          i.changes.length > 0
+      );
     } else if (["false", "no", "0", "none", "unchanged"].includes(targetChange)) {
-      items = items.filter((i) => i.change === false || (i.change === null && i.changes.length === 0));
+      items = items.filter(
+        (i) =>
+          i.change === false ||
+          String(i.change || "").toLowerCase() === "unchanged" ||
+          (i.change === null && i.changes.length === 0)
+      );
     } else {
       items = items.filter(
         (i) => String(i.change ?? "").toLowerCase() === targetChange

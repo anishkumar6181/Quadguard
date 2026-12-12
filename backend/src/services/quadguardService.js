@@ -270,10 +270,10 @@ function compareInspectionsDesc(a, b) {
     return rowB - rowA;
   }
 
-  const timeA = String(a.timestamp || a.received_at || "");
-  const timeB = String(b.timestamp || b.received_at || "");
-  if (timeA !== timeB) {
-    return timeB.localeCompare(timeA);
+  const recvA = String(a.received_at || a.timestamp || "");
+  const recvB = String(b.received_at || b.timestamp || "");
+  if (recvA !== recvB) {
+    return recvB.localeCompare(recvA);
   }
 
   return String(b.capture_id || "").localeCompare(String(a.capture_id || ""));

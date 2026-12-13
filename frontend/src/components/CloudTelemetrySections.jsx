@@ -13,12 +13,19 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { formatRunOptionLabel, formatTimestamp } from "../utils/format";
+import {
+  formatIstAlertTimestamp,
+  formatSimulationOptionLabel,
+  formatTimestamp,
+} from "../utils/format";
 
 export function SyncStatusBadge({
   selectedRunOption = "latest",
   onSelectRun,
+  simulations = [],
   runs = [],
+  simulationId,
+  batchCount,
   activeRunId,
   latestRunId,
   lastUpdated,
@@ -27,32 +34,43 @@ export function SyncStatusBadge({
   isRefreshing,
   onRefresh,
 }) {
+  const dropdownItems =
+    Array.isArray(simulations) && simulations.length > 0 ? simulations : runs;
+
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {/* Simulation Selector Dropdown */}
+      {/* Simulation Selector Dropdown (populated from simulations array) */}
       {onSelectRun && (
         <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-sm">
           <History size={14} className="shrink-0 text-blue-600" />
           <select
-            aria-label="Select simulation run"
+            aria-label="Select historical simulation"
             value={selectedRunOption}
             onChange={(e) => onSelectRun(e.target.value)}
-            className="max-w-[240px] bg-transparent font-semibold text-slate-700 outline-none"
+            className="max-w-[260px] bg-transparent font-semibold text-slate-700 outline-none"
           >
             <option value="latest">Latest — Auto Refresh</option>
-            {runs.map((run) => (
-              <option key={run.run_id} value={run.run_id}>
-                {formatRunOptionLabel(run)}
+            {dropdownItems.map((item) => (
+              <option
+                key={item.simulation_id || item.run_id}
+                value={item.run_id}
+              >
+                {formatSimulationOptionLabel(item)}
               </option>
             ))}
           </select>
         </div>
       )}
 
-      {/* Current Run ID Pill */}
-      {activeRunId && (
+      {/* Simulation ID & Batch Count Pill */}
+      {(simulationId || activeRunId) && (
         <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 shadow-sm">
-          Run: {activeRunId}
+          Sim: {simulationId || activeRunId}
+          {typeof batchCount === "number" && (
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-600">
+              {batchCount} {batchCount === 1 ? "batch" : "batches"}
+            </span>
+          )}
           {selectedRunOption === "latest" &&
             latestRunId &&
             latestRunId === activeRunId && (
@@ -81,6 +99,7 @@ export function SyncStatusBadge({
         <Clock size={13} className="text-slate-400" />
         {lastUpdated
           ? `Updated ${lastUpdated.toLocaleTimeString("en-IN", {
+              timeZone: "Asia/Kolkata",
               hour: "2-digit",
               minute: "2-digit",
               second: "2-digit",
@@ -144,11 +163,11 @@ export function ConnectionErrorBanner({ error, isStale, onRetry }) {
   );
 }
 
-export function InspectionMetricsBar({ counters }) {
+export function InspectionMetricsBar({ counters, totalCount }) {
   const items = [
     {
-      label: "Total Records",
-      value: counters?.totalRecords ?? counters?.totalUniqueInspections ?? 0,
+      label: "Total Inspections",
+      value: totalCount ?? counters?.totalRecords ?? 0,
       tone: "text-slate-800 bg-slate-50",
     },
     {
@@ -186,7 +205,7 @@ export function InspectionMetricsBar({ counters }) {
             Inspection Pipeline Breakdown
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Actual inspection result counts for the active simulation
+            Complete simulation inspection counts across all batches
           </p>
         </div>
       </div>
@@ -244,11 +263,14 @@ export function AiInspectionResultsCard({ inspections = [] }) {
             const explicitInvalid = item.nova_valid === false;
             return (
               <div
-                key={item.capture_id}
+                key={item.record_id || item.capture_id}
                 className="rounded-xl border border-slate-100 p-4 transition hover:bg-slate-50"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-blue-600">
+                      #{item.global_seq ?? item.seq ?? "-"}
+                    </span>
                     <span className="text-sm font-semibold text-slate-800">
                       {item.viewpoint_id?.toUpperCase() || item.capture_id}
                     </span>
@@ -388,7 +410,7 @@ export function LidarMonitoringCard({ lidar }) {
               item.lidar_status === "ok" || item.lidar_valid_pct !== null;
             return (
               <div
-                key={item.capture_id || item.viewpoint_id}
+                key={item.record_id || item.capture_id || item.viewpoint_id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 px-4 py-3 text-xs"
               >
                 <div>
@@ -447,10 +469,10 @@ export function AlertsOverviewCard({ alerts = [] }) {
       <div className="mb-5 flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-800">
-            Alerts & Notifications
+            Alerts & Notifications ({alerts.length})
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Generated alerts and phone delivery status
+            Generated alerts and phone delivery status (IST)
           </p>
         </div>
         <div className="rounded-xl bg-amber-50 p-2.5 text-amber-600">
@@ -507,12 +529,12 @@ export function AlertsOverviewCard({ alerts = [] }) {
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                  {alert.seq !== null && <span>Seq #{alert.seq}</span>}
+                  {alert.global_seq !== null && (
+                    <span>Global #{alert.global_seq}</span>
+                  )}
                   {alert.viewpoint_id && <span>VP: {alert.viewpoint_id}</span>}
                   {alert.round_id && <span>Round: {alert.round_id}</span>}
-                  {alert.created_at && (
-                    <span>{formatTimestamp(alert.created_at)}</span>
-                  )}
+                  <span>{formatIstAlertTimestamp(alert.timestamp)}</span>
                 </div>
               </div>
             );
@@ -525,6 +547,7 @@ export function AlertsOverviewCard({ alerts = [] }) {
 
 export function InspectionHistorySection({
   inspections = [],
+  totalCount,
   rounds = [],
   viewpoints = [],
 }) {
@@ -533,16 +556,28 @@ export function InspectionHistorySection({
     viewpoint: "",
     status: "",
     change: "",
+    batch: "",
     page: 1,
-    limit: 10,
+    limit: 50,
   });
   const [selectedInspection, setSelectedInspection] = useState(null);
 
   const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value, page: 1 }));
+    setFilters((prev) => ({
+      ...prev,
+      [key]: key === "limit" ? Number(value) : value,
+      page: 1,
+    }));
   };
 
+  const uniqueBatches = Array.from(
+    new Set(inspections.map((i) => i.batch_run_id).filter(Boolean))
+  );
+
   let filtered = inspections;
+  if (filters.batch) {
+    filtered = filtered.filter((i) => i.batch_run_id === filters.batch);
+  }
   if (filters.round) {
     filtered = filtered.filter(
       (i) => String(i.round_id || "").toLowerCase() === filters.round.toLowerCase()
@@ -556,9 +591,7 @@ export function InspectionHistorySection({
     );
   }
   if (filters.status) {
-    filtered = filtered.filter(
-      (i) => i.normalized_status === filters.status
-    );
+    filtered = filtered.filter((i) => i.normalized_status === filters.status);
   }
   if (filters.change === "true") {
     filtered = filtered.filter(
@@ -575,11 +608,13 @@ export function InspectionHistorySection({
     );
   }
 
-  const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  const filteredTotal = filtered.length;
+  const effectiveLimit =
+    filters.limit === 0 ? Math.max(1, filteredTotal) : filters.limit;
+  const totalPages = Math.max(1, Math.ceil(filteredTotal / effectiveLimit));
   const safePage = Math.min(filters.page, totalPages);
-  const offset = (safePage - 1) * filters.limit;
-  const pageItems = filtered.slice(offset, offset + filters.limit);
+  const offset = (safePage - 1) * effectiveLimit;
+  const pageItems = filtered.slice(offset, offset + effectiveLimit);
 
   const statusBadge = (item) => {
     const s = item.normalized_status;
@@ -600,16 +635,32 @@ export function InspectionHistorySection({
       <div className="flex flex-col gap-4 border-b border-slate-100 p-6 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-800">
-            Inspection History
+            Inspection History ({totalCount ?? inspections.length} total)
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Processed, baseline, rejected, duplicate and not-inspected captures
+            Complete simulation records ordered by global sequence (batch_run_id
+            + seq)
           </p>
         </div>
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
           <Filter size={15} className="text-slate-400" />
+
+          {uniqueBatches.length > 1 && (
+            <select
+              value={filters.batch}
+              onChange={(e) => handleFilterChange("batch", e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
+            >
+              <option value="">All Batches ({uniqueBatches.length})</option>
+              {uniqueBatches.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             value={filters.round}
@@ -659,6 +710,18 @@ export function InspectionHistorySection({
             <option value="true">Change Detected</option>
             <option value="false">No Change</option>
           </select>
+
+          <select
+            aria-label="Rows per page"
+            value={filters.limit}
+            onChange={(e) => handleFilterChange("limit", e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
+          >
+            <option value={25}>25 / page</option>
+            <option value={50}>50 / page</option>
+            <option value={100}>100 / page</option>
+            <option value={0}>Show All ({filteredTotal})</option>
+          </select>
         </div>
       </div>
 
@@ -666,7 +729,8 @@ export function InspectionHistorySection({
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <th className="px-5 py-3.5">Seq</th>
+              <th className="px-5 py-3.5">Global #</th>
+              <th className="px-5 py-3.5">Batch / Seq</th>
               <th className="px-5 py-3.5">Capture ID</th>
               <th className="px-5 py-3.5">Round / VP</th>
               <th className="px-5 py-3.5">Stage</th>
@@ -680,7 +744,7 @@ export function InspectionHistorySection({
             {pageItems.length === 0 ? (
               <tr>
                 <td
-                  colSpan="7"
+                  colSpan="8"
                   className="px-6 py-10 text-center text-sm text-slate-500"
                 >
                   No inspection records match the selected filters.
@@ -689,11 +753,14 @@ export function InspectionHistorySection({
             ) : (
               pageItems.map((item) => (
                 <tr
-                  key={item.capture_id}
+                  key={item.record_id || item.capture_id}
                   className="transition hover:bg-slate-50"
                 >
-                  <td className="px-5 py-4 text-xs font-semibold text-slate-500">
-                    {item.seq ?? "-"}
+                  <td className="px-5 py-4 text-xs font-bold text-slate-700">
+                    {item.global_seq ?? item.seq ?? "-"}
+                  </td>
+                  <td className="px-5 py-4 font-mono text-[11px] text-slate-500">
+                    {item.batch_run_id || "-"} #{item.seq ?? "-"}
                   </td>
                   <td className="px-5 py-4 font-mono text-xs font-semibold text-slate-800">
                     {item.capture_id}
@@ -737,7 +804,8 @@ export function InspectionHistorySection({
       {/* Pagination */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3.5 text-xs text-slate-500">
         <span>
-          Page {safePage} of {totalPages} ({total} records)
+          Page {safePage} of {totalPages} (Showing {pageItems.length} of{" "}
+          {filteredTotal} records)
         </span>
 
         <div className="flex items-center gap-2">
@@ -780,10 +848,14 @@ export function InspectionHistorySection({
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-800">
-                  Inspection Detail
+                  Inspection Detail (#
+                  {selectedInspection.global_seq ??
+                    selectedInspection.seq ??
+                    "-"}
+                  )
                 </h3>
                 <p className="mt-1 font-mono text-xs text-slate-500">
-                  {selectedInspection.capture_id}
+                  {selectedInspection.record_id || selectedInspection.capture_id}
                 </p>
               </div>
               <button
@@ -818,6 +890,19 @@ export function InspectionHistorySection({
             </div>
 
             <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-3">
+              <div>
+                <span className="text-slate-400">Batch / Seq</span>
+                <p className="mt-0.5 font-mono font-semibold text-slate-800">
+                  {selectedInspection.batch_run_id || "-"} #
+                  {selectedInspection.seq ?? "-"}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-400">Global Seq</span>
+                <p className="mt-0.5 font-semibold text-slate-800">
+                  {selectedInspection.global_seq ?? "-"}
+                </p>
+              </div>
               <div>
                 <span className="text-slate-400">Status</span>
                 <p className="mt-0.5 font-semibold text-slate-800">

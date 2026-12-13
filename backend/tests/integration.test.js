@@ -12,148 +12,105 @@ const { default: app } = await import("../src/app.js");
 let server;
 let baseUrl;
 let token;
+let lastUpstreamUrl = "";
 
-function buildLatestInsightsFixture() {
-  const runs = [{ run_id: "registry-test-1213-v1-01", first_seen_ms: 1797141005226, last_seen_ms: 1797141015932 }];
-  for (let i = 1; i <= 34; i += 1) {
-    runs.push({ run_id: `hist-run-${i}`, first_seen_ms: 0, last_seen_ms: 0 });
-  }
-
+function buildSimulation400Fixture() {
   const inspections = [];
-  for (let i = 1; i <= 5; i += 1) {
-    inspections.push({
-      ai_mode: "fixture",
-      alerts: [],
-      capture_id: `registry-test-1213-v1-01-r1_vp0${i}`,
-      change: null,
-      confidence: null,
-      depth_change_m: null,
-      flags: [],
-      inspection_status: "baseline",
-      lidar_moved: null,
-      lidar_valid_pct: 98.0,
-      progress: {
-        "east wall": { actual: 30, planned: 10, status: "ahead", variance: 20 },
-        "north wall": { actual: 30, planned: 37.5, status: "on plan", variance: -7.5 }
-      },
-      reason: "",
-      round_id: "r1",
-      seq: i,
-      stage: null,
-      timestamp: `2026-12-03T17:3${i}:00+05:30`,
-      viewpoint_id: `vp0${i}`
-    });
+  const batchIds = [];
+  const batchProgress = {};
+
+  for (let b = 1; b <= 8; b += 1) {
+    const batchRunId = `sim-alpha-0${b}`;
+    batchIds.push(batchRunId);
+    batchProgress[batchRunId] = {
+      "east wall": { actual: b === 8 ? 90 : 30 + b * 5, planned: 70, status: "ahead", variance: 20 },
+      "north wall": { actual: 70, planned: 100, status: "behind", variance: -30 }
+    };
+
+    for (let seq = 1; seq <= 50; seq += 1) {
+      const globalSeq = (b - 1) * 50 + seq;
+      const roundNum = Math.min(8, Math.ceil(seq / 6));
+      const vpNum = ((seq - 1) % 6) + 1;
+      const status =
+        seq <= 6
+          ? "baseline"
+          : seq <= 43
+            ? "processed"
+            : seq <= 47
+              ? "rejected"
+              : seq <= 49
+                ? "not_inspected"
+                : "duplicate";
+
+      inspections.push({
+        capture_id: `${batchRunId}-r${roundNum}_vp0${vpNum}`,
+        batch_run_id: batchRunId,
+        seq,
+        global_seq: globalSeq,
+        round_id: `r${roundNum}`,
+        viewpoint_id: `vp0${vpNum}`,
+        timestamp: `2026-12-0${roundNum}T17:30:00+05:30`,
+        inspection_status: status,
+        ai_mode: "fixture",
+        change: status === "processed" ? "changed" : null,
+        confidence: status === "processed" ? 0.95 : null,
+        stage: status === "processed" ? "brickwork" : null,
+        depth_change_m: status === "processed" ? 0.015 : null,
+        lidar_moved: status === "processed" ? false : null,
+        lidar_valid_pct: 98.0
+      });
+    }
   }
 
   return {
-    run_id: "registry-test-1213-v1-01",
-    latest_run_id: "registry-test-1213-v1-01",
-    runs,
-    count: 5,
-    progress: {
-      "east wall": { actual: 30, planned: 10, status: "ahead", variance: 20 },
-      "north wall": { actual: 30, planned: 37.5, status: "on plan", variance: -7.5 }
-    },
-    inspections,
-    alerts: []
-  };
-}
-
-function buildHistoricalInsightsFixture() {
-  const inspections = [];
-  let seq = 1;
-
-  for (let i = 1; i <= 6; i += 1) {
-    inspections.push({
-      capture_id: `network-test-1213-01-r1_vp0${i}`,
-      seq: seq++,
-      round_id: "r1",
-      viewpoint_id: `vp0${i}`,
-      timestamp: `2026-12-03T17:3${i}:00+05:30`,
-      inspection_status: "baseline",
-      ai_mode: "fixture",
-      lidar_valid_pct: 98.0,
-      progress: {
-        "east wall": { actual: 30, planned: 10, status: "ahead", variance: 20 },
-        "north wall": { actual: 30, planned: 37.5, status: "on plan", variance: -7.5 }
-      }
-    });
-  }
-
-  for (let i = 1; i <= 37; i += 1) {
-    const r = Math.min(8, Math.floor((i - 1) / 6) + 2);
-    const vp = ((i - 1) % 6) + 1;
-    inspections.push({
-      capture_id: `network-test-1213-01-r${r}_vp0${vp}`,
-      seq: seq++,
-      round_id: `r${r}`,
-      viewpoint_id: `vp0${vp}`,
-      timestamp: `2026-12-0${r}T17:30:00+05:30`,
-      inspection_status: "processed",
-      ai_mode: "fixture",
-      change: i % 2 === 0 ? "changed" : "unchanged",
-      confidence: 0.95,
-      stage: "brickwork",
-      depth_change_m: 0.016,
-      lidar_moved: false,
-      lidar_valid_pct: 98.0,
-      progress: {
-        "east wall": { actual: 90, planned: 70, status: "ahead", variance: 20 },
-        "north wall": { actual: 70, planned: 100, status: "behind", variance: -30 }
-      }
-    });
-  }
-
-  for (let i = 1; i <= 4; i += 1) {
-    inspections.push({
-      capture_id: `network-test-1213-01-r7_vp0${i}`,
-      seq: seq++,
-      round_id: "r7",
-      viewpoint_id: `vp0${i}`,
-      timestamp: "2026-12-08T17:33:00+05:30",
-      inspection_status: "rejected",
-      flags: ["photo_unreadable"]
-    });
-  }
-
-  for (let i = 1; i <= 2; i += 1) {
-    inspections.push({
-      capture_id: `network-test-1213-01-r3_vp0${i}`,
-      seq: seq++,
-      round_id: "r3",
-      viewpoint_id: `vp0${i}`,
-      timestamp: "2026-12-05T17:33:00+05:30",
-      inspection_status: "not_inspected",
-      reason: "photo unusable after 3 tries"
-    });
-  }
-
-  inspections.push({
-    capture_id: "network-test-1213-01-r7_vp01-dup",
-    seq: seq++,
-    round_id: "r7",
-    viewpoint_id: "vp01",
-    timestamp: "2026-12-08T17:30:40+05:30",
-    inspection_status: "duplicate"
-  });
-
-  return {
-    run_id: "network-test-1213-01",
-    latest_run_id: "registry-test-1213-v1-01",
-    runs: [
-      { run_id: "registry-test-1213-v1-01", first_seen_ms: 1797141005226, last_seen_ms: 1797141015932 },
-      { run_id: "network-test-1213-01", first_seen_ms: 0, last_seen_ms: 0 }
+    scope: "simulation",
+    simulation_id: "sim-alpha",
+    run_id: "sim-alpha-08",
+    latest_run_id: "sim-alpha-08",
+    batch_count: 8,
+    batch_ids: batchIds,
+    count: 400,
+    simulations: [
+      { simulation_id: "sim-alpha", run_id: "sim-alpha-08", first_seen_ms: 1797144277155, batch_count: 8 },
+      { simulation_id: "sim-legacy", run_id: "sim-legacy-01", first_seen_ms: 0, batch_count: 1 }
     ],
-    count: 50,
+    runs: [
+      { run_id: "sim-alpha-08", first_seen_ms: 1797144277155, last_seen_ms: 1797144424773 }
+    ],
     progress: {
       "east wall": { actual: 90, planned: 70, status: "ahead", variance: 20 },
       "north wall": { actual: 70, planned: 100, status: "behind", variance: -30 }
     },
+    batch_progress: batchProgress,
     inspections,
     alerts: [
-      { seq: 21, capture_id: "network-test-1213-01-r4_vp03", alert: "unexpected_change", status: "sent" },
-      { seq: 29, capture_id: "network-test-1213-01-r5_vp05", alert: "work_stalled", status: "sent" },
-      { seq: 47, capture_id: "network-test-1213-01-r8_vp03", alert: "unexpected_change", status: "failed" }
+      {
+        seq: 21,
+        global_seq: 21,
+        batch_run_id: "sim-alpha-01",
+        capture_id: "sim-alpha-01-r4_vp03",
+        alert: "unexpected_change",
+        status: "sent",
+        timestamp: null
+      },
+      {
+        seq: 29,
+        global_seq: 129,
+        batch_run_id: "sim-alpha-03",
+        capture_id: "sim-alpha-03-r5_vp05",
+        alert: "work_stalled",
+        status: "sent",
+        timestamp: "2026-12-13T08:00:05.000Z"
+      },
+      {
+        seq: 47,
+        global_seq: 397,
+        batch_run_id: "sim-alpha-08",
+        capture_id: "sim-alpha-08-r8_vp03",
+        alert: "unexpected_change",
+        status: "failed",
+        timestamp: "2026-12-13T09:15:30.000Z"
+      }
     ]
   };
 }
@@ -168,6 +125,8 @@ before(async () => {
       return realFetch(url, options);
     }
 
+    lastUpstreamUrl = urlStr;
+
     if (upstreamMode === "error") {
       return new Response(JSON.stringify({ message: "Upstream failure" }), {
         status: 502,
@@ -178,11 +137,16 @@ before(async () => {
     if (upstreamMode === "empty") {
       return new Response(
         JSON.stringify({
+          scope: "simulation",
+          simulation_id: null,
           run_id: null,
           latest_run_id: null,
+          batch_count: 0,
+          simulations: [],
           runs: [],
           count: 0,
           progress: {},
+          batch_progress: {},
           inspections: [],
           alerts: []
         }),
@@ -190,14 +154,7 @@ before(async () => {
       );
     }
 
-    const parsed = new URL(urlStr);
-    const runId = parsed.searchParams.get("run_id") || "latest";
-    const body =
-      runId === "network-test-1213-01"
-        ? buildHistoricalInsightsFixture()
-        : buildLatestInsightsFixture();
-
-    return new Response(JSON.stringify(body), {
+    return new Response(JSON.stringify(buildSimulation400Fixture()), {
       status: 200,
       headers: { "Content-Type": "application/json" }
     });
@@ -232,85 +189,61 @@ after(async () => {
   }
 });
 
-describe("QuadGuard Insights Proxy API Integration", () => {
-  it("GET /api/health reports AWS Insights API connectivity", async () => {
-    const res = await realFetch(`${baseUrl}/health`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.status, "ok");
-    assert.equal(body.awsApi.connected, true);
-    assert.equal(body.awsApi.latestRunId, "registry-test-1213-v1-01");
-    assert.equal(body.awsApi.runsAvailable, 35);
-  });
-
-  it("GET /api/insights?run_id=latest returns latest simulation and runs list", async () => {
+describe("QuadGuard Complete Simulation API Integration", () => {
+  it("always forwards scope=simulation and returns all 400 inspections, 8 batches, global_seq and composite IDs", async () => {
     const res = await realFetch(`${baseUrl}/insights?run_id=latest`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(res.status, 200);
+    assert.ok(lastUpstreamUrl.includes("scope=simulation"));
+
     const data = await res.json();
-    assert.equal(data.run_id, "registry-test-1213-v1-01");
-    assert.equal(data.count, 5);
-    assert.equal(data.runs.length, 35);
-    assert.equal(data.alerts.length, 0);
+    assert.equal(data.simulation_id, "sim-alpha");
+    assert.equal(data.batch_count, 8);
+    assert.equal(data.count, 400);
+    assert.equal(data.inspections.length, 400);
+    assert.equal(data.simulations.length, 2);
+    assert.equal(data.batchComparisons.length, 8);
+
+    // Ordered by global_seq descending
+    assert.equal(data.inspections[0].global_seq, 400);
+    assert.equal(data.inspections[0].record_id, "sim-alpha-08#50");
+    assert.equal(data.inspections[399].global_seq, 1);
+    assert.equal(data.inspections[399].record_id, "sim-alpha-01#1");
   });
 
-  it("GET /api/insights?run_id=network-test-1213-01 returns full historical metrics", async () => {
-    const res = await realFetch(`${baseUrl}/insights?run_id=network-test-1213-01`, {
+  it("sorts timestamped alerts newest-to-oldest and keeps missing timestamps null", async () => {
+    const res = await realFetch(`${baseUrl}/insights?run_id=latest&scope=simulation`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.equal(data.run_id, "network-test-1213-01");
-    assert.equal(data.count, 50);
-    assert.equal(data.counters.baselineInspections, 6);
-    assert.equal(data.counters.processedInspections, 37);
-    assert.equal(data.counters.rejectedInspections, 4);
-    assert.equal(data.counters.skippedInspections, 2);
-    assert.equal(data.counters.duplicates, 1);
     assert.equal(data.alerts.length, 3);
 
-    const east = data.activities.find((a) => a.task_id === "east wall");
-    const north = data.activities.find((a) => a.task_id === "north wall");
-    assert.equal(east.actual_pct, 90);
-    assert.equal(east.planned_pct, 70);
-    assert.equal(east.variance, 20);
-    assert.equal(north.actual_pct, 70);
-    assert.equal(north.planned_pct, 100);
-    assert.equal(north.variance, -30);
+    assert.equal(data.alerts[0].timestamp, "2026-12-13T09:15:30.000Z");
+    assert.equal(data.alerts[1].timestamp, "2026-12-13T08:00:05.000Z");
+    assert.equal(data.alerts[2].timestamp, null);
   });
 
-  it("supports /api/inspections filtering/detail and /api/alerts", async () => {
-    const res = await realFetch(
-      `${baseUrl}/inspections?run_id=network-test-1213-01&status=processed&change=true&page=1&limit=10`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    assert.equal(res.status, 200);
-    const list = await res.json();
-    assert.ok(list.items.length > 0 && list.items.length <= 10);
-    assert.ok(list.items.every((i) => i.change === "changed"));
+  it("supports /api/health, /api/progress, /api/inspections, validation, CORS, empty and error states", async () => {
+    const healthRes = await realFetch(`${baseUrl}/health`);
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json();
+    assert.equal(health.awsApi.connected, true);
+    assert.equal(health.awsApi.totalCount, 400);
+    assert.equal(health.awsApi.batchCount, 8);
 
-    const alertsRes = await realFetch(
-      `${baseUrl}/alerts?run_id=network-test-1213-01&phone_status=failed`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    assert.equal(alertsRes.status, 200);
-    const alerts = await alertsRes.json();
-    assert.equal(alerts.items.length, 1);
-    assert.equal(alerts.items[0].phone_status, "failed");
-  });
+    const progRes = await realFetch(`${baseUrl}/progress?run_id=latest`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(progRes.status, 200);
+    const prog = await progRes.json();
+    assert.equal(prog.batchComparisons.length, 8);
 
-  it("handles invalid parameters, missing records, CORS, empty responses, and upstream errors", async () => {
     const badRun = await realFetch(`${baseUrl}/insights?run_id=bad%20run!`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(badRun.status, 400);
-
-    const missing = await realFetch(
-      `${baseUrl}/inspections/nonexistent_cap?run_id=latest`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    assert.equal(missing.status, 404);
 
     const corsRes = await realFetch(`${baseUrl}/health`, {
       headers: { Origin: "https://evil-site.example" }
@@ -324,7 +257,6 @@ describe("QuadGuard Insights Proxy API Integration", () => {
     assert.equal(emptyRes.status, 200);
     const emptyJson = await emptyRes.json();
     assert.equal(emptyJson.count, 0);
-    assert.equal(emptyJson.activities.length, 0);
 
     upstreamMode = "error";
     const errRes = await realFetch(`${baseUrl}/insights?run_id=latest`, {

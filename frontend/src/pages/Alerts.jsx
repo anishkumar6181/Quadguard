@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 
 import { useSimulation } from "../context/simulationStore";
-import { formatTimestamp } from "../utils/format";
+import { formatIstAlertTimestamp } from "../utils/format";
 import {
   ConnectionErrorBanner,
   SyncStatusBadge,
@@ -93,7 +93,10 @@ function Alerts() {
         <SyncStatusBadge
           selectedRunOption={selectedRunOption}
           onSelectRun={setSelectedRunOption}
+          simulations={data?.simulations || []}
           runs={data?.runs || []}
+          simulationId={data?.simulation_id}
+          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
@@ -237,7 +240,14 @@ function Alerts() {
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                    {alert.seq !== null && <span>Seq #{alert.seq}</span>}
+                    {alert.global_seq !== null && (
+                      <span>Global #{alert.global_seq}</span>
+                    )}
+                    {alert.batch_run_id && (
+                      <span>
+                        {alert.batch_run_id} #{alert.seq ?? "-"}
+                      </span>
+                    )}
                     {alert.viewpoint_id && (
                       <span>Viewpoint: {alert.viewpoint_id.toUpperCase()}</span>
                     )}
@@ -260,12 +270,10 @@ function Alerts() {
                     Phone: {alert.phone_status}
                   </span>
 
-                  {alert.created_at && (
-                    <span className="flex items-center gap-1 text-xs text-slate-400">
-                      <Clock size={12} />
-                      {formatTimestamp(alert.created_at)}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1 text-xs text-slate-400">
+                    <Clock size={12} />
+                    {formatIstAlertTimestamp(alert.timestamp)}
+                  </span>
                 </div>
               </div>
             ))

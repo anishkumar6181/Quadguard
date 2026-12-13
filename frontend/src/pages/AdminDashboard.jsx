@@ -122,13 +122,13 @@ export default function AdminDashboard() {
 
   const reportsList = data?.reports || [];
   const alertsCount = Number(counters?.activeAlerts || 0);
-  const totalRecords = Number(counters?.totalRecords ?? data?.count ?? 0);
+  const totalRecords = Number(data?.count ?? counters?.totalRecords ?? 0);
 
   const stats = [
     {
       title: "Site Progress",
       value: `${actualProgress}%`,
-      description: `Planned ${plannedProgress}% (Variance ${variance >= 0 ? `+${variance}` : variance}%)`,
+      description: `Latest batch · Planned ${plannedProgress}% (Variance ${variance >= 0 ? `+${variance}` : variance}%)`,
       icon: TrendingUp,
       iconBg: "bg-blue-50",
       iconColor: "text-blue-600",
@@ -136,7 +136,7 @@ export default function AdminDashboard() {
     {
       title: "Inspection Records",
       value: totalRecords,
-      description: `${counters?.processedInspections ?? 0} processed · ${counters?.baselineInspections ?? 0} baseline`,
+      description: `${data?.batch_count ?? 1} batches · ${counters?.processedInspections ?? 0} processed · ${counters?.baselineInspections ?? 0} baseline`,
       icon: FileText,
       iconBg: "bg-purple-50",
       iconColor: "text-purple-600",
@@ -168,16 +168,18 @@ export default function AdminDashboard() {
       active: apiConnected,
     },
     {
-      name: "Active Simulation Run",
-      status: data?.run_id || "None",
+      name: "Active Simulation",
+      status: data?.simulation_id
+        ? `${data.simulation_id} (${data?.batch_count ?? 1} batches)`
+        : data?.run_id || "None",
       icon: Database,
-      active: Boolean(data?.run_id) && apiConnected,
+      active: Boolean(data?.simulation_id || data?.run_id) && apiConnected,
     },
     {
       name: "Site Monitoring",
       status:
         apiConnected && latestRound
-          ? `Round ${String(latestRound).toUpperCase()} (${data?.runs?.length || 0} runs)`
+          ? `Round ${String(latestRound).toUpperCase()} (${data?.simulations?.length || data?.runs?.length || 0} sims)`
           : apiConnected
             ? "Awaiting Telemetry"
             : "Stale / Unavailable",
@@ -201,7 +203,10 @@ export default function AdminDashboard() {
         <SyncStatusBadge
           selectedRunOption={selectedRunOption}
           onSelectRun={setSelectedRunOption}
+          simulations={data?.simulations || []}
           runs={data?.runs || []}
+          simulationId={data?.simulation_id}
+          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
@@ -251,7 +256,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* INSPECTION COUNTERS */}
-      <InspectionMetricsBar counters={counters} />
+      <InspectionMetricsBar counters={counters} totalCount={data?.count} />
 
       {/* PROGRESS AND SYSTEM OVERVIEW */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -456,6 +461,7 @@ export default function AdminDashboard() {
       {/* INSPECTION HISTORY */}
       <InspectionHistorySection
         inspections={data?.inspections || []}
+        totalCount={data?.count}
         rounds={data?.rounds || []}
         viewpoints={data?.viewpoints || []}
       />

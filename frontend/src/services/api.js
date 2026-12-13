@@ -49,22 +49,34 @@ export const quadguardApi = {
 
   getInsights: (runId = "latest", signal) =>
     api
-      .get("/insights", { params: { run_id: runId || "latest" }, signal })
+      .get("/insights", {
+        params: { run_id: runId || "latest", scope: "simulation" },
+        signal,
+      })
       .then((r) => r.data),
 
   getSiteOverview: (runId = "latest", signal) =>
     api
-      .get("/site/overview", { params: { run_id: runId }, signal })
+      .get("/site/overview", {
+        params: { run_id: runId, scope: "simulation" },
+        signal,
+      })
       .then((r) => r.data),
 
   getProgress: (runId = "latest", signal) =>
     api
-      .get("/progress", { params: { run_id: runId }, signal })
+      .get("/progress", {
+        params: { run_id: runId, scope: "simulation" },
+        signal,
+      })
       .then((r) => r.data),
 
   getProgressHistory: (runId = "latest", signal) =>
     api
-      .get("/progress/history", { params: { run_id: runId }, signal })
+      .get("/progress/history", {
+        params: { run_id: runId, scope: "simulation" },
+        signal,
+      })
       .then((r) => r.data),
 
   getInspections: (params = {}, signal) =>
@@ -101,7 +113,7 @@ export const quadguardApi = {
 
   downloadReportPdf: (reportId, runId = "latest") =>
     api.get(`/reports/${encodeURIComponent(reportId)}/pdf`, {
-      params: { run_id: runId || "latest" },
+      params: { run_id: runId || "latest", scope: "simulation" },
       responseType: "blob",
     }),
 

@@ -82,12 +82,19 @@ const runIdSchema = z
   .optional()
   .default("latest");
 
+const scopeSchema = z
+  .enum(["simulation", "run", "batch"])
+  .optional()
+  .default("simulation");
+
 const insightsQuerySchema = z.object({
-  run_id: runIdSchema
+  run_id: runIdSchema,
+  scope: scopeSchema
 });
 
 const inspectionsQuerySchema = z.object({
   run_id: runIdSchema,
+  scope: scopeSchema,
   round: z.string().trim().max(64).optional(),
   round_id: z.string().trim().max(64).optional(),
   viewpoint: z.string().trim().max(64).optional(),
@@ -97,26 +104,28 @@ const inspectionsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   sort: z.enum(["asc", "desc"]).optional().default("desc"),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(200).optional().default(50)
+  limit: z.coerce.number().int().min(1).max(2000).optional().default(500)
 });
 
 const alertsQuerySchema = z.object({
   run_id: runIdSchema,
+  scope: scopeSchema,
   type: z.string().trim().max(64).optional(),
   status: z.string().trim().max(40).optional(),
   phone_status: z.string().trim().max(40).optional(),
   round: z.string().trim().max(64).optional(),
   viewpoint: z.string().trim().max(64).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(200).optional().default(50)
+  limit: z.coerce.number().int().min(1).max(500).optional().default(100)
 });
 
 const lidarQuerySchema = z.object({
   run_id: runIdSchema,
+  scope: scopeSchema,
   round: z.string().trim().max(64).optional(),
   viewpoint: z.string().trim().max(64).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(200).optional().default(50)
+  limit: z.coerce.number().int().min(1).max(2000).optional().default(500)
 });
 
 const captureIdParamSchema = z
@@ -228,7 +237,7 @@ router.get(
     if (!params) return;
 
     const signal = createRequestAbortSignal(req);
-    const data = await fetchAwsInsights(params.run_id, signal);
+    const data = await fetchAwsInsights(params.run_id, signal, params.scope);
     res.json(data);
   })
 );
@@ -248,16 +257,23 @@ router.get(
     res.json({
       run_id: data.run_id,
       latest_run_id: data.latest_run_id,
+      simulation_id: data.simulation_id,
+      batch_count: data.batch_count,
+      simulations: data.simulations,
       runs: data.runs,
+      count: data.count,
       site: {
         id: "site",
         site_name: "QuadGuard Site",
         latest_round_id: data.rounds[data.rounds.length - 1]?.round_id || null,
         run_id: data.run_id,
+        simulation_id: data.simulation_id,
+        batch_count: data.batch_count,
         updated_at: data.fetchedAt
       },
       counters: data.counters,
       progress: data.progressSummary,
+      batchComparisons: data.batchComparisons,
       tasks: data.activities,
       recentAlerts: data.alerts.slice(0, 5),
       recentInspections: data.inspections.slice(0, 5),
@@ -281,9 +297,13 @@ router.get(
     res.json({
       run_id: data.run_id,
       latest_run_id: data.latest_run_id,
+      simulation_id: data.simulation_id,
+      batch_count: data.batch_count,
       summary: data.progressSummary,
       tasks: data.activities,
       progress: data.progress,
+      batch_progress: data.batch_progress,
+      batchComparisons: data.batchComparisons,
       fetchedAt: data.fetchedAt
     });
   })

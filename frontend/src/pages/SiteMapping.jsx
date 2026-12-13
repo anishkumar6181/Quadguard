@@ -130,7 +130,10 @@ const SiteMapping = () => {
         <SyncStatusBadge
           selectedRunOption={selectedRunOption}
           onSelectRun={setSelectedRunOption}
+          simulations={data?.simulations || []}
           runs={data?.runs || []}
+          simulationId={data?.simulation_id}
+          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}

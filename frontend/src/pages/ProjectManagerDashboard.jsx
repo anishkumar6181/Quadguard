@@ -80,7 +80,7 @@ const ProjectManagerDashboard = () => {
   const variance = Number(progressSummary?.variance || 0);
 
   const alertsCount = Number(counters?.activeAlerts || 0);
-  const totalRecords = Number(counters?.totalRecords ?? data?.count ?? 0);
+  const totalRecords = Number(data?.count ?? counters?.totalRecords ?? 0);
 
   const circumference = 2 * Math.PI * 48;
   const offset = circumference - (progress / 100) * circumference;
@@ -102,7 +102,10 @@ const ProjectManagerDashboard = () => {
         <SyncStatusBadge
           selectedRunOption={selectedRunOption}
           onSelectRun={setSelectedRunOption}
+          simulations={data?.simulations || []}
           runs={data?.runs || []}
+          simulationId={data?.simulation_id}
+          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
@@ -137,7 +140,7 @@ const ProjectManagerDashboard = () => {
               </h2>
 
               <p className="mt-2 text-xs text-slate-500">
-                Planned {plannedPct}% · Variance{" "}
+                Latest batch · Planned {plannedPct}% · Variance{" "}
                 {variance >= 0 ? `+${variance}%` : `${variance}%`}
               </p>
             </div>
@@ -175,6 +178,7 @@ const ProjectManagerDashboard = () => {
               </h2>
 
               <p className="mt-2 text-xs text-slate-500">
+                {data?.batch_count ?? 1} batches ·{" "}
                 {counters?.processedInspections ?? 0} processed ·{" "}
                 {reports.length} reports
               </p>
@@ -230,7 +234,7 @@ const ProjectManagerDashboard = () => {
       </div>
 
       {/* INSPECTION METRICS */}
-      <InspectionMetricsBar counters={counters} />
+      <InspectionMetricsBar counters={counters} totalCount={data?.count} />
 
       {/* MAIN CONTENT */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
@@ -506,6 +510,7 @@ const ProjectManagerDashboard = () => {
       {/* INSPECTION HISTORY */}
       <InspectionHistorySection
         inspections={data?.inspections || []}
+        totalCount={data?.count}
         rounds={data?.rounds || []}
         viewpoints={viewpoints}
       />

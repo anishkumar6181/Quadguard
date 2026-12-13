@@ -70,6 +70,7 @@ const SiteProgress = () => {
   const summary = data?.progressSummary || {};
   const activities = data?.activities || [];
   const rounds = data?.rounds || [];
+  const batchComparisons = data?.batchComparisons || [];
 
   const actualPct = Math.min(
     100,
@@ -104,7 +105,7 @@ const SiteProgress = () => {
           <div>
             <h1 className="text-2xl font-bold text-slate-800">Site Progress</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Actual vs planned construction progress, variance and round-wise
+              Latest batch progress, batch-by-batch comparisons and round-wise
               trends
             </p>
           </div>
@@ -112,7 +113,10 @@ const SiteProgress = () => {
           <SyncStatusBadge
             selectedRunOption={selectedRunOption}
             onSelectRun={setSelectedRunOption}
+            simulations={data?.simulations || []}
             runs={data?.runs || []}
+            simulationId={data?.simulation_id}
+            batchCount={data?.batch_count}
             activeRunId={data?.run_id}
             latestRunId={data?.latest_run_id}
             lastUpdated={lastUpdated}
@@ -129,7 +133,7 @@ const SiteProgress = () => {
           onRetry={refresh}
         />
 
-        {/* Overall Construction Progress */}
+        {/* Overall Construction Progress (from progress = latest batch) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-6 flex items-center gap-3">
             <div className="rounded-xl bg-blue-50 p-3">
@@ -137,10 +141,11 @@ const SiteProgress = () => {
             </div>
             <div>
               <h2 className="text-lg font-semibold text-slate-800">
-                Overall Construction Progress
+                Overall Construction Progress (Latest Batch)
               </h2>
               <p className="text-sm text-slate-500">
-                Current completion status for simulation {data?.run_id || ""}
+                Simulation {data?.simulation_id || data?.run_id || "-"} ·{" "}
+                {data?.batch_count ?? 1} batch(es)
               </p>
             </div>
           </div>
@@ -264,7 +269,7 @@ const SiteProgress = () => {
           </div>
         </section>
 
-        {/* Construction Activity Breakdown */}
+        {/* Construction Activity Breakdown (Latest Batch) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-6 flex items-center gap-3">
             <div className="rounded-xl bg-indigo-50 p-3">
@@ -343,6 +348,84 @@ const SiteProgress = () => {
           )}
         </section>
 
+        {/* Individual Batch Progress Comparisons (from batch_progress) */}
+        {batchComparisons.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="mb-6 flex items-center gap-3">
+              <div className="rounded-xl bg-blue-50 p-3">
+                <Layers className="h-6 w-6 text-blue-600" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-slate-800">
+                  Individual Batch Comparisons ({batchComparisons.length}{" "}
+                  batches)
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Progress breakdown across each batch run in{" "}
+                  {data?.simulation_id || "this simulation"}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="px-4 py-3">Batch</th>
+                    <th className="px-4 py-3">Batch Run ID</th>
+                    <th className="px-4 py-3">Actual %</th>
+                    <th className="px-4 py-3">Planned %</th>
+                    <th className="px-4 py-3">Variance</th>
+                    <th className="px-4 py-3">Activities</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {batchComparisons.map((batch) => (
+                    <tr
+                      key={batch.batch_run_id}
+                      className="transition hover:bg-slate-50"
+                    >
+                      <td className="px-4 py-3.5 text-xs font-bold text-slate-700">
+                        Batch {batch.batch_index}
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-xs text-slate-700">
+                        {batch.batch_run_id}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-semibold text-blue-700">
+                        {batch.summary.actualPct}%
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-600">
+                        {batch.summary.plannedPct}%
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-semibold">
+                        <span
+                          className={
+                            batch.summary.variance < 0
+                              ? "text-amber-700"
+                              : "text-green-700"
+                          }
+                        >
+                          {batch.summary.variance >= 0
+                            ? `+${batch.summary.variance} pp`
+                            : `${batch.summary.variance} pp`}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-600">
+                        {batch.activities
+                          .map(
+                            (a) =>
+                              `${a.name}: ${a.actual_pct}%/${a.planned_pct}%`
+                          )
+                          .join(" · ")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
         {/* Round-Wise Progress Graph */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-6 flex items-center gap-3">
@@ -411,7 +494,8 @@ const SiteProgress = () => {
                 Round-Wise Inspection Timeline
               </h2>
               <p className="text-sm text-slate-500">
-                Recorded inspection rounds for simulation {data?.run_id || ""}
+                Recorded inspection rounds for simulation{" "}
+                {data?.simulation_id || data?.run_id || ""}
               </p>
             </div>
           </div>

@@ -404,7 +404,8 @@ export default function AdminDashboard() {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Round-wise inspection reports for {data?.run_id || "simulation"}
+                Round-wise inspection reports for{" "}
+                {data?.simulation_id || data?.run_id || "simulation"}
               </p>
             </div>
 

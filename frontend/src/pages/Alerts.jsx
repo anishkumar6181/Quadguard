@@ -9,7 +9,12 @@ import {
 } from "lucide-react";
 
 import { useSimulation } from "../context/simulationStore";
-import { formatIstAlertTimestamp } from "../utils/format";
+import {
+  formatAlertTypeLabel,
+  formatCompactBatchLabel,
+  formatIstAlertTimestamp,
+  formatPhoneStatusLabel,
+} from "../utils/format";
 import {
   ConnectionErrorBanner,
   SyncStatusBadge,
@@ -135,10 +140,10 @@ function Alerts() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-slate-500">
-                Simulation Run
+                Active Simulation
               </p>
               <h2 className="mt-2 truncate font-mono text-lg font-bold text-slate-800">
-                {data?.run_id || "N/A"}
+                {data?.simulation_id || data?.run_id || "N/A"}
               </h2>
             </div>
             <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
@@ -169,10 +174,11 @@ function Alerts() {
         <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-bold text-slate-800">
-              Alert History & Delivery Status
+              Alert History & Delivery
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Alerts generated for {data?.run_id || "selected simulation"}
+              {total} {total === 1 ? "alert" : "alerts"} in{" "}
+              {data?.simulation_id || data?.run_id || "selected simulation"}
             </p>
           </div>
 
@@ -220,63 +226,65 @@ function Alerts() {
               </p>
             </div>
           ) : (
-            items.map((alert) => (
-              <div
-                key={alert.alert_id}
-                className="flex flex-col justify-between gap-3 p-5 transition hover:bg-slate-50 sm:flex-row sm:items-center"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-slate-800">
-                      {alert.title}
-                    </span>
-                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-                      {alert.type}
-                    </span>
-                  </div>
+            items.map((alert) => {
+              const batchLabel = formatCompactBatchLabel(alert.batch_run_id);
+              const typeTone =
+                alert.type === "unexpected_change"
+                  ? "bg-amber-50 text-amber-700"
+                  : "bg-blue-50 text-blue-700";
 
-                  <p className="text-xs leading-5 text-slate-600">
-                    {alert.message}
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                    {alert.global_seq !== null && (
-                      <span>Global #{alert.global_seq}</span>
-                    )}
-                    {alert.batch_run_id && (
-                      <span>
-                        {alert.batch_run_id} #{alert.seq ?? "-"}
+              return (
+                <div
+                  key={alert.alert_id}
+                  className="flex flex-col justify-between gap-3 p-5 transition hover:bg-slate-50 sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-800">
+                        {alert.title}
                       </span>
-                    )}
-                    {alert.viewpoint_id && (
-                      <span>Viewpoint: {alert.viewpoint_id.toUpperCase()}</span>
-                    )}
-                    {alert.round_id && (
-                      <span>Round: {alert.round_id.toUpperCase()}</span>
-                    )}
-                    {alert.capture_id && (
-                      <span className="font-mono">{alert.capture_id}</span>
-                    )}
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${typeTone}`}
+                      >
+                        {formatAlertTypeLabel(alert.type)}
+                      </span>
+                    </div>
+
+                    <p className="text-xs leading-5 text-slate-600">
+                      {alert.message}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                      {alert.global_seq !== null && (
+                        <span>Inspection #{alert.global_seq}</span>
+                      )}
+                      {batchLabel && (
+                        <span title={alert.batch_run_id || undefined}>
+                          · {batchLabel}
+                          {alert.seq !== null ? ` #${alert.seq}` : ""}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${phoneBadgeClass(
+                        alert.phone_status
+                      )}`}
+                    >
+                      <Smartphone size={13} />
+                      Phone: {formatPhoneStatusLabel(alert.phone_status)}
+                    </span>
+
+                    <span className="flex items-center gap-1 text-xs text-slate-500">
+                      <Clock size={12} className="text-slate-400" />
+                      {formatIstAlertTimestamp(alert.timestamp)}
+                    </span>
                   </div>
                 </div>
-
-                <div className="flex flex-col items-start gap-2 sm:items-end">
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${phoneBadgeClass(
-                      alert.phone_status
-                    )}`}
-                  >
-                    <Smartphone size={13} />
-                    Phone: {alert.phone_status}
-                  </span>
-
-                  <span className="flex items-center gap-1 text-xs text-slate-400">
-                    <Clock size={12} />
-                    {formatIstAlertTimestamp(alert.timestamp)}
-                  </span>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 

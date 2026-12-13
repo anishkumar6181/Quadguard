@@ -364,7 +364,7 @@ const ProjectManagerDashboard = () => {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Viewpoints observed in simulation {data?.run_id || ""}
+                Viewpoints tracked in {data?.simulation_id || data?.run_id || "simulation"}
               </p>
             </div>
 
@@ -456,7 +456,8 @@ const ProjectManagerDashboard = () => {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Round-wise inspection reports for {data?.run_id || "simulation"}
+                Round-wise inspection reports for{" "}
+                {data?.simulation_id || data?.run_id || "simulation"}
               </p>
             </div>
 

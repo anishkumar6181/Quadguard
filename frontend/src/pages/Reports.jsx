@@ -137,7 +137,7 @@ const Reports = () => {
                 {reportHistory.length}
               </h2>
               <p className="mt-1 text-xs text-slate-400">
-                Generated for simulation {data?.run_id || "-"}
+                Simulation {data?.simulation_id || data?.run_id || "-"}
               </p>
             </div>
 
@@ -177,7 +177,8 @@ const Reports = () => {
           <div>
             <h2 className="text-lg font-bold text-slate-800">Report History</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Construction site inspection summaries for {data?.run_id || "-"}
+              Inspection summaries for{" "}
+              {data?.simulation_id || data?.run_id || "-"}
             </p>
           </div>
 

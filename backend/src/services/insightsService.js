@@ -29,6 +29,22 @@ function formatAlertTitle(alertType, viewpointId) {
   return `${String(alertType || "Site alert").replace(/_/g, " ")}${vpLabel}`;
 }
 
+function formatAlertMessage(alertType, viewpointId, roundId, matchedReason) {
+  const cleanReason = String(matchedReason || "").trim();
+  if (cleanReason) {
+    return cleanReason;
+  }
+  const location = viewpointId ? String(viewpointId).toUpperCase() : "site";
+  const roundText = roundId ? ` during Round ${String(roundId).toUpperCase()}` : "";
+  if (alertType === "unexpected_change") {
+    return `Unexpected structural change detected at ${location}${roundText}.`;
+  }
+  if (alertType === "work_stalled") {
+    return `No construction progress detected at ${location}${roundText}.`;
+  }
+  return `Inspection alert raised at ${location}${roundText}.`;
+}
+
 function buildActivitiesFromProgress(progressObj) {
   if (!progressObj || typeof progressObj !== "object" || Array.isArray(progressObj)) {
     return [];
@@ -157,10 +173,24 @@ function compareInspectionsNewest(a, b) {
 function parseAlertTimestampMs(ts) {
   if (ts === null || ts === undefined || ts === "") return null;
   if (typeof ts === "number") {
-    return Number.isFinite(ts) && ts > 0 ? ts : null;
+    if (!Number.isFinite(ts) || ts <= 0) return null;
+    // Normalize 10-digit Unix seconds to milliseconds
+    return ts < 1e12 ? ts * 1000 : ts;
   }
-  const parsed = Date.parse(String(ts));
-  return Number.isFinite(parsed) ? parsed : null;
+  const raw = String(ts).trim();
+  if (!raw) return null;
+  if (/^\d+(\.\d+)?$/.test(raw)) {
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return num < 1e12 ? num * 1000 : num;
+  }
+  // Treat naive ISO / SQL timestamps without explicit offset/Z as UTC
+  const hasZone = /([Zz]|[+-]\d{2}:?\d{2})$/.test(raw);
+  const normalized = hasZone
+    ? raw
+    : `${raw.replace(" ", "T")}Z`;
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 function compareAlertsNewestFirst(a, b) {
@@ -462,7 +492,7 @@ export function normalizeInsightsPayload(
       const roundId = a.round_id || matched?.round_id || null;
 
       // Use alerts[].timestamp strictly as actual alert generation time (never fabricate or replace missing timestamps)
-      const alertTimestamp = a.timestamp ?? null;
+      const alertTimestamp = a.timestamp ?? a.generated_at ?? a.created_at ?? null;
 
       const uniqueAlertId =
         batchRunId && seq !== null
@@ -478,7 +508,7 @@ export function normalizeInsightsPayload(
         type: alertType,
         alert: alertType,
         title: formatAlertTitle(alertType, viewpointId),
-        message: `Triggered at ${viewpointId ? viewpointId.toUpperCase() : "site"}${roundId ? ` (${roundId.toUpperCase()})` : ""}${batchRunId ? ` · Batch ${batchRunId}` : ""} · Seq ${seq ?? "-"}`,
+        message: formatAlertMessage(alertType, viewpointId, roundId, matched?.reason),
         viewpoint_id: viewpointId,
         round_id: roundId,
         timestamp: alertTimestamp,

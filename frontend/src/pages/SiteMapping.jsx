@@ -197,7 +197,7 @@ const SiteMapping = () => {
               <p className="mt-1 text-xs text-slate-400">
                 {saved
                   ? "Draft viewpoints saved in this session"
-                  : `Viewpoints derived from ${data?.run_id || "active simulation"}`}
+                  : `Viewpoints derived from ${data?.simulation_id || data?.run_id || "active simulation"}`}
               </p>
             </div>
 

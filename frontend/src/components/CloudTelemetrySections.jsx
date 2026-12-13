@@ -14,7 +14,10 @@ import {
   X,
 } from "lucide-react";
 import {
+  formatAlertTypeLabel,
+  formatCompactBatchLabel,
   formatIstAlertTimestamp,
+  formatPhoneStatusLabel,
   formatSimulationOptionLabel,
   formatTimestamp,
 } from "../utils/format";
@@ -65,19 +68,12 @@ export function SyncStatusBadge({
       {/* Simulation ID & Batch Count Pill */}
       {(simulationId || activeRunId) && (
         <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 shadow-sm">
-          Sim: {simulationId || activeRunId}
+          {simulationId || activeRunId}
           {typeof batchCount === "number" && (
             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-600">
               {batchCount} {batchCount === 1 ? "batch" : "batches"}
             </span>
           )}
-          {selectedRunOption === "latest" &&
-            latestRunId &&
-            latestRunId === activeRunId && (
-              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-blue-700">
-                Latest
-              </span>
-            )}
         </span>
       )}
 
@@ -85,12 +81,15 @@ export function SyncStatusBadge({
       {error ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
           <WifiOff size={14} />
-          {isStale ? "Connection Lost (Stale Data)" : "Connection Unavailable"}
+          {isStale ? "Connection Lost (Stale)" : "Offline"}
         </span>
       ) : (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700">
           <span className="h-2 w-2 rounded-full bg-green-500" />
-          {selectedRunOption === "latest" ? "Live AWS Sync" : "Connected"}
+          {selectedRunOption === "latest" &&
+          (!latestRunId || latestRunId === activeRunId)
+            ? "Live"
+            : "Connected"}
         </span>
       )}
 
@@ -98,13 +97,13 @@ export function SyncStatusBadge({
       <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500 shadow-sm">
         <Clock size={13} className="text-slate-400" />
         {lastUpdated
-          ? `Updated ${lastUpdated.toLocaleTimeString("en-IN", {
+          ? `Synced ${lastUpdated.toLocaleTimeString("en-IN", {
               timeZone: "Asia/Kolkata",
               hour: "2-digit",
               minute: "2-digit",
               second: "2-digit",
             })}`
-          : "Waiting for sync"}
+          : "Syncing..."}
       </span>
 
       {onRefresh && (
@@ -205,7 +204,7 @@ export function InspectionMetricsBar({ counters, totalCount }) {
             Inspection Pipeline Breakdown
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Complete simulation inspection counts across all batches
+            Inspection summary across all batches
           </p>
         </div>
       </div>
@@ -500,41 +499,54 @@ export function AlertsOverviewCard({ alerts = [] }) {
                     alert.phone_status === "queued"
                   ? "bg-amber-50 text-amber-700"
                   : "bg-red-50 text-red-700";
+            const typeTone =
+              alert.type === "unexpected_change"
+                ? "bg-amber-50 text-amber-700"
+                : "bg-blue-50 text-blue-700";
+            const batchLabel = formatCompactBatchLabel(alert.batch_run_id);
 
             return (
               <div
                 key={alert.alert_id}
-                className="rounded-xl border border-slate-100 p-4"
+                className="rounded-xl border border-slate-100 p-4 transition hover:bg-slate-50/70"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-semibold text-slate-800">
-                      {alert.title}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-slate-800">
+                        {alert.title}
+                      </p>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${typeTone}`}
+                      >
+                        {formatAlertTypeLabel(alert.type)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
                       {alert.message}
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-                      {alert.type}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${phoneTone}`}
-                    >
-                      Phone: {alert.phone_status}
-                    </span>
-                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${phoneTone}`}
+                  >
+                    Phone: {formatPhoneStatusLabel(alert.phone_status)}
+                  </span>
                 </div>
 
-                <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                  {alert.global_seq !== null && (
-                    <span>Global #{alert.global_seq}</span>
-                  )}
-                  {alert.viewpoint_id && <span>VP: {alert.viewpoint_id}</span>}
-                  {alert.round_id && <span>Round: {alert.round_id}</span>}
-                  <span>{formatIstAlertTimestamp(alert.timestamp)}</span>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span>
+                    {alert.global_seq !== null
+                      ? `Inspection #${alert.global_seq}`
+                      : "Inspection"}
+                    {batchLabel
+                      ? ` · ${batchLabel}${alert.seq !== null ? ` #${alert.seq}` : ""}`
+                      : ""}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-500">
+                    <Clock size={11} className="text-slate-400" />
+                    {formatIstAlertTimestamp(alert.timestamp)}
+                  </span>
                 </div>
               </div>
             );
@@ -638,8 +650,7 @@ export function InspectionHistorySection({
             Inspection History ({totalCount ?? inspections.length} total)
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Complete simulation records ordered by global sequence (batch_run_id
-            + seq)
+            All inspections ordered from newest to oldest
           </p>
         </div>
 

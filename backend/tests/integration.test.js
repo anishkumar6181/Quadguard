@@ -100,7 +100,7 @@ function buildSimulation400Fixture() {
         capture_id: "sim-alpha-03-r5_vp05",
         alert: "work_stalled",
         status: "sent",
-        timestamp: "2026-12-13T08:00:05.000Z"
+        timestamp: "2026-12-13T08:00:05"
       },
       {
         seq: 47,
@@ -221,7 +221,11 @@ describe("QuadGuard Complete Simulation API Integration", () => {
     assert.equal(data.alerts.length, 3);
 
     assert.equal(data.alerts[0].timestamp, "2026-12-13T09:15:30.000Z");
-    assert.equal(data.alerts[1].timestamp, "2026-12-13T08:00:05.000Z");
+    assert.equal(
+      data.alerts[0].message,
+      "Unexpected structural change detected at VP05 during Round R8."
+    );
+    assert.equal(data.alerts[1].timestamp, "2026-12-13T08:00:05");
     assert.equal(data.alerts[2].timestamp, null);
   });
 

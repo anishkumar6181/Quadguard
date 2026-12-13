@@ -1,0 +1,513 @@
+import { config } from "../config.js";
+
+function parseNumber(val, fallback = null) {
+  if (val === null || val === undefined || val === "") return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeStatus(status) {
+  return String(status || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "_");
+}
+
+function parseNaturalOrder(id) {
+  const match = String(id || "").match(/(\d+)/);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+function formatAlertTitle(alertType, viewpointId) {
+  const vpLabel = viewpointId ? ` at ${String(viewpointId).toUpperCase()}` : "";
+  if (alertType === "unexpected_change") {
+    return `Unexpected change${vpLabel}`;
+  }
+  if (alertType === "work_stalled") {
+    return `Work stalled${vpLabel}`;
+  }
+  return `${String(alertType || "Site alert").replace(/_/g, " ")}${vpLabel}`;
+}
+
+function buildActivitiesFromProgress(progressObj) {
+  if (!progressObj || typeof progressObj !== "object" || Array.isArray(progressObj)) {
+    return [];
+  }
+
+  return Object.entries(progressObj)
+    .filter(([, val]) => val && typeof val === "object")
+    .map(([key, val]) => {
+      const actual = parseNumber(val.actual ?? val.actual_pct, 0);
+      const planned = parseNumber(val.planned ?? val.planned_pct, 0);
+      const variance = parseNumber(val.variance, Math.round((actual - planned) * 10) / 10);
+      return {
+        task_id: key,
+        id: key,
+        name: key.replace(/\b\w/g, (c) => c.toUpperCase()),
+        actual_pct: actual,
+        planned_pct: planned,
+        variance,
+        status: val.status || "tracked"
+      };
+    });
+}
+
+function summarizeActivities(activities) {
+  if (!activities.length) {
+    return {
+      actualPct: 0,
+      plannedPct: 0,
+      variance: 0,
+      status: "no_data"
+    };
+  }
+
+  const actualSum = activities.reduce((s, a) => s + a.actual_pct, 0);
+  const plannedSum = activities.reduce((s, a) => s + a.planned_pct, 0);
+  const actualPct = Math.round((actualSum / activities.length) * 10) / 10;
+  const plannedPct = Math.round((plannedSum / activities.length) * 10) / 10;
+  const variance = Math.round((actualPct - plannedPct) * 10) / 10;
+
+  const hasBehind = activities.some((a) =>
+    ["behind", "delayed", "stalled"].includes(normalizeStatus(a.status))
+  );
+  const allComplete = activities.every((a) => a.actual_pct >= 100);
+
+  let status = "on_track";
+  if (allComplete) status = "completed";
+  else if (hasBehind || variance < 0) status = "behind_schedule";
+  else if (variance > 0) status = "ahead_of_schedule";
+
+  return { actualPct, plannedPct, variance, status };
+}
+
+function normalizeInspectionItem(item) {
+  const statusRaw = item.inspection_status || item.status || "unknown";
+  const statusNorm = normalizeStatus(statusRaw);
+  const stageSeen = item.stage ?? item.stage_seen ?? null;
+  const depthChange = item.depth_change_m ?? item.lidar_depth_change_m ?? null;
+
+  return {
+    capture_id: item.capture_id || "",
+    seq: parseNumber(item.seq, null),
+    round_id: item.round_id || null,
+    viewpoint_id: item.viewpoint_id || null,
+    timestamp: item.timestamp || null,
+    status: statusRaw,
+    inspection_status: statusRaw,
+    normalized_status: statusNorm,
+    ai_mode: item.ai_mode || null,
+    nova_valid:
+      typeof item.nova_valid === "boolean" ? item.nova_valid : null,
+    stage_seen: stageSeen,
+    stage: stageSeen,
+    change: item.change ?? null,
+    confidence: parseNumber(item.confidence, null),
+    lidar_valid_pct: parseNumber(item.lidar_valid_pct, null),
+    lidar_depth_change_m: parseNumber(depthChange, null),
+    depth_change_m: parseNumber(depthChange, null),
+    lidar_moved: typeof item.lidar_moved === "boolean" ? item.lidar_moved : null,
+    lidar_status:
+      item.lidar_status ||
+      (parseNumber(item.lidar_valid_pct, null) !== null ? "ok" : null),
+    flags: Array.isArray(item.flags) ? item.flags : [],
+    reason: item.reason || null,
+    alerts: Array.isArray(item.alerts) ? item.alerts : [],
+    progress: item.progress && typeof item.progress === "object" ? item.progress : null,
+    photoAvailable: false
+  };
+}
+
+function compareInspectionsNewest(a, b) {
+  const seqA = parseNumber(a.seq, null);
+  const seqB = parseNumber(b.seq, null);
+  if (seqA !== null && seqB !== null && seqA !== seqB) {
+    return seqB - seqA;
+  }
+  const timeA = String(a.timestamp || "");
+  const timeB = String(b.timestamp || "");
+  if (timeA !== timeB) {
+    return timeB.localeCompare(timeA);
+  }
+  return String(b.capture_id || "").localeCompare(String(a.capture_id || ""));
+}
+
+function buildRoundsFromInspections(inspections, alerts) {
+  const map = new Map();
+
+  // Process chronologically (ascending seq) so latest progress snapshot in a round wins
+  const chronological = [...inspections].sort((a, b) => compareInspectionsNewest(b, a));
+
+  for (const insp of chronological) {
+    const roundId = insp.round_id || "unknown";
+    if (!map.has(roundId)) {
+      map.set(roundId, {
+        round_id: roundId,
+        round_number: parseNaturalOrder(roundId),
+        date: insp.timestamp || null,
+        counters: {
+          total: 0,
+          baseline: 0,
+          processed: 0,
+          rejected: 0,
+          duplicate: 0,
+          not_inspected: 0
+        },
+        activities: [],
+        alert_ids: []
+      });
+    }
+
+    const entry = map.get(roundId);
+    entry.counters.total += 1;
+    if (insp.normalized_status === "baseline") entry.counters.baseline += 1;
+    else if (insp.normalized_status === "processed") entry.counters.processed += 1;
+    else if (insp.normalized_status === "rejected") entry.counters.rejected += 1;
+    else if (insp.normalized_status === "duplicate") entry.counters.duplicate += 1;
+    else if (["not_inspected", "skipped"].includes(insp.normalized_status)) {
+      entry.counters.not_inspected += 1;
+    }
+
+    if (insp.timestamp) {
+      entry.date = insp.timestamp;
+    }
+    if (insp.progress) {
+      entry.activities = buildActivitiesFromProgress(insp.progress);
+    }
+  }
+
+  for (const alert of alerts) {
+    if (alert.round_id && map.has(alert.round_id)) {
+      map.get(alert.round_id).alert_ids.push(alert.alert_id);
+    }
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => a.round_number - b.round_number)
+    .map((round) => {
+      const summary = summarizeActivities(round.activities);
+      const tasksObj = {};
+      for (const act of round.activities) {
+        tasksObj[act.task_id] = {
+          actual_pct: act.actual_pct,
+          planned_pct: act.planned_pct,
+          variance: act.variance,
+          status: act.status
+        };
+      }
+      return {
+        round_id: round.round_id,
+        round_number: round.round_number,
+        date: round.date,
+        counters: round.counters,
+        alert_ids: round.alert_ids,
+        actual_pct: summary.actualPct,
+        planned_pct: summary.plannedPct,
+        variance: summary.variance,
+        tasks: tasksObj
+      };
+    });
+}
+
+function buildViewpointsFromInspections(inspections) {
+  const map = new Map();
+  const chronological = [...inspections].sort((a, b) => compareInspectionsNewest(b, a));
+
+  for (const insp of chronological) {
+    if (!insp.viewpoint_id) continue;
+    if (!map.has(insp.viewpoint_id)) {
+      map.set(insp.viewpoint_id, {
+        viewpoint_id: insp.viewpoint_id,
+        name: String(insp.viewpoint_id).toUpperCase(),
+        highest_verified_stage: null,
+        last_inspection: null,
+        inspection_history: []
+      });
+    }
+
+    const vp = map.get(insp.viewpoint_id);
+    vp.inspection_history.push({
+      capture_id: insp.capture_id,
+      round_id: insp.round_id,
+      status: insp.status,
+      stage_seen: insp.stage_seen,
+      timestamp: insp.timestamp
+    });
+    vp.last_inspection = {
+      capture_id: insp.capture_id,
+      round_id: insp.round_id,
+      status: insp.status,
+      stage_seen: insp.stage_seen,
+      timestamp: insp.timestamp
+    };
+    if (insp.stage_seen) {
+      vp.highest_verified_stage = insp.stage_seen;
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) =>
+      parseNaturalOrder(a.viewpoint_id) - parseNaturalOrder(b.viewpoint_id)
+  );
+}
+
+function buildLidarSummary(inspections) {
+  const withValid = inspections.filter((i) => i.lidar_valid_pct !== null);
+  const avgValidPct =
+    withValid.length > 0
+      ? Math.round(
+          (withValid.reduce((s, i) => s + i.lidar_valid_pct, 0) /
+            withValid.length) *
+            10
+        ) / 10
+      : null;
+
+  const movedCount = inspections.filter((i) => i.lidar_moved === true).length;
+  const faultCount = inspections.filter((i) =>
+    (i.flags || []).some((f) => String(f).toLowerCase().includes("lidar"))
+  ).length;
+
+  const latestByViewpoint = [];
+  const seenVp = new Set();
+  for (const insp of inspections) {
+    if (insp.viewpoint_id && !seenVp.has(insp.viewpoint_id)) {
+      seenVp.add(insp.viewpoint_id);
+      latestByViewpoint.push({
+        capture_id: insp.capture_id,
+        round_id: insp.round_id,
+        viewpoint_id: insp.viewpoint_id,
+        timestamp: insp.timestamp,
+        lidar_valid_pct: insp.lidar_valid_pct,
+        lidar_depth_change_m: insp.lidar_depth_change_m,
+        lidar_moved: insp.lidar_moved,
+        lidar_status: insp.lidar_status,
+        status: insp.status
+      });
+    }
+  }
+
+  return {
+    summary: {
+      totalReadings: inspections.length,
+      avgValidPct,
+      movedCount,
+      faultCount
+    },
+    latestByViewpoint: latestByViewpoint.sort(
+      (a, b) =>
+        parseNaturalOrder(a.viewpoint_id) - parseNaturalOrder(b.viewpoint_id)
+    ),
+    items: inspections.map((i) => ({
+      capture_id: i.capture_id,
+      round_id: i.round_id,
+      viewpoint_id: i.viewpoint_id,
+      timestamp: i.timestamp,
+      status: i.status,
+      lidar_valid_pct: i.lidar_valid_pct,
+      lidar_depth_change_m: i.lidar_depth_change_m,
+      lidar_moved: i.lidar_moved,
+      lidar_status: i.lidar_status
+    }))
+  };
+}
+
+export function normalizeInsightsPayload(raw, requestedRunId = "latest") {
+  const runs = Array.isArray(raw?.runs)
+    ? raw.runs.map((r) => ({
+        run_id: String(r.run_id || ""),
+        first_seen_ms: Number(r.first_seen_ms || 0),
+        last_seen_ms: Number(r.last_seen_ms || 0)
+      }))
+    : [];
+
+  const rawInspections = Array.isArray(raw?.inspections) ? raw.inspections : [];
+  const inspections = rawInspections
+    .map(normalizeInspectionItem)
+    .sort(compareInspectionsNewest);
+
+  const inspectionByCaptureId = new Map(
+    inspections.map((i) => [i.capture_id, i])
+  );
+
+  const rawAlerts = Array.isArray(raw?.alerts) ? raw.alerts : [];
+  const alerts = rawAlerts
+    .map((a, idx) => {
+      const matched = inspectionByCaptureId.get(a.capture_id);
+      const alertType = a.alert || a.type || "alert";
+      const viewpointId = a.viewpoint_id || matched?.viewpoint_id || null;
+      const roundId = a.round_id || matched?.round_id || null;
+      return {
+        alert_id: `${alertType}#${a.capture_id || idx}#${a.seq ?? idx}`,
+        seq: parseNumber(a.seq, null),
+        capture_id: a.capture_id || null,
+        type: alertType,
+        alert: alertType,
+        title: formatAlertTitle(alertType, viewpointId),
+        message: `Triggered at ${viewpointId ? viewpointId.toUpperCase() : "site"}${roundId ? ` (${roundId.toUpperCase()})` : ""} · Capture ${a.capture_id || "-"}`,
+        viewpoint_id: viewpointId,
+        round_id: roundId,
+        created_at: matched?.timestamp || null,
+        phone_status: a.status || "unknown",
+        status: "open",
+        is_active: true
+      };
+    })
+    .sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
+
+  const activities = buildActivitiesFromProgress(raw?.progress);
+  const progressSummary = summarizeActivities(activities);
+
+  let baseline = 0;
+  let processed = 0;
+  let rejected = 0;
+  let duplicate = 0;
+  let notInspected = 0;
+
+  for (const insp of inspections) {
+    if (insp.normalized_status === "baseline") baseline += 1;
+    else if (insp.normalized_status === "processed") processed += 1;
+    else if (insp.normalized_status === "rejected") rejected += 1;
+    else if (insp.normalized_status === "duplicate") duplicate += 1;
+    else if (["not_inspected", "skipped"].includes(insp.normalized_status)) {
+      notInspected += 1;
+    }
+  }
+
+  const totalCount = parseNumber(raw?.count, inspections.length);
+  const rounds = buildRoundsFromInspections(inspections, alerts);
+  const viewpoints = buildViewpointsFromInspections(inspections);
+  const lidar = buildLidarSummary(inspections);
+
+  const runId = raw?.run_id || null;
+  const reports = [
+    ...[...rounds].reverse().map((round) => ({
+      id: `round-${round.round_id}`,
+      roundId: round.round_id,
+      runId,
+      title: `Round ${String(round.round_id).toUpperCase()} Inspection Report`,
+      summary: `${round.counters.total} records (${round.counters.processed} processed, ${round.counters.baseline} baseline, ${round.counters.rejected} rejected) · ${round.actual_pct}% actual progress.`,
+      createdAt: round.date,
+      source: "aws",
+      alertCount: round.alert_ids.length
+    })),
+    ...(runId
+      ? [
+          {
+            id: "run-summary",
+            roundId: runId,
+            runId,
+            title: `Simulation ${runId} — Full Summary Report`,
+            summary: `${totalCount} total inspections (${processed} processed, ${baseline} baseline, ${rejected} rejected, ${notInspected} not inspected, ${duplicate} duplicate) · ${alerts.length} alerts · ${progressSummary.actualPct}% actual progress.`,
+            createdAt: inspections[0]?.timestamp || new Date().toISOString(),
+            source: "aws",
+            alertCount: alerts.length
+          }
+        ]
+      : [])
+  ];
+
+  return {
+    requestedRunId,
+    run_id: runId,
+    latest_run_id: raw?.latest_run_id || null,
+    runs,
+    count: totalCount,
+    progress: raw?.progress || {},
+    activities,
+    progressSummary,
+    counters: {
+      totalRecords: totalCount,
+      totalUniqueInspections: Math.max(0, totalCount - duplicate),
+      processedInspections: processed,
+      baselineInspections: baseline,
+      rejectedInspections: rejected,
+      skippedInspections: notInspected,
+      duplicates: duplicate,
+      activeAlerts: alerts.length,
+      totalAlerts: alerts.length
+    },
+    inspections,
+    alerts,
+    rounds,
+    viewpoints,
+    lidar,
+    reports,
+    fetchedAt: new Date().toISOString()
+  };
+}
+
+export async function fetchAwsInsights(runId = "latest", externalSignal) {
+  if (!config.awsApiBaseUrl) {
+    const err = new Error("AWS_API_BASE_URL is not configured in backend environment");
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const targetUrl = `${config.awsApiBaseUrl}/insights?run_id=${encodeURIComponent(
+    String(runId || "latest")
+  )}`;
+
+  const timeoutSignal = AbortSignal.timeout(config.awsTimeoutMs);
+  const signal = externalSignal
+    ? AbortSignal.any([externalSignal, timeoutSignal])
+    : timeoutSignal;
+
+  let response;
+  try {
+    response = await fetch(targetUrl, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal
+    });
+  } catch (error) {
+    if (error?.name === "TimeoutError") {
+      throw error;
+    }
+    const upstreamErr = new Error("Unable to reach AWS insights API");
+    upstreamErr.statusCode = 502;
+    throw upstreamErr;
+  }
+
+  if (!response.ok) {
+    const upstreamErr = new Error(
+      `AWS insights API returned status ${response.status}`
+    );
+    upstreamErr.statusCode = response.status === 404 ? 404 : 502;
+    throw upstreamErr;
+  }
+
+  const raw = await response.json();
+  return normalizeInsightsPayload(raw, runId);
+}
+
+export async function checkInsightsApiHealth() {
+  const startedAt = Date.now();
+  if (!config.awsApiBaseUrl) {
+    return {
+      configured: false,
+      connected: false,
+      status: "unconfigured",
+      latencyMs: 0
+    };
+  }
+
+  try {
+    const data = await fetchAwsInsights("latest");
+    return {
+      configured: true,
+      connected: true,
+      status: "connected",
+      latestRunId: data.latest_run_id,
+      runsAvailable: data.runs.length,
+      latencyMs: Date.now() - startedAt
+    };
+  } catch (error) {
+    return {
+      configured: true,
+      connected: false,
+      status: error?.name === "TimeoutError" ? "timeout" : "error",
+      errorCode: error?.name || "UpstreamError",
+      latencyMs: Date.now() - startedAt
+    };
+  }
+}

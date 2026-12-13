@@ -47,27 +47,46 @@ api.interceptors.response.use(
 export const quadguardApi = {
   getHealth: (signal) => api.get("/health", { signal }).then((r) => r.data),
 
-  getSiteOverview: (signal) =>
-    api.get("/site/overview", { signal }).then((r) => r.data),
+  getInsights: (runId = "latest", signal) =>
+    api
+      .get("/insights", { params: { run_id: runId || "latest" }, signal })
+      .then((r) => r.data),
 
-  getProgress: (signal) =>
-    api.get("/progress", { signal }).then((r) => r.data),
+  getSiteOverview: (runId = "latest", signal) =>
+    api
+      .get("/site/overview", { params: { run_id: runId }, signal })
+      .then((r) => r.data),
 
-  getProgressHistory: (signal) =>
-    api.get("/progress/history", { signal }).then((r) => r.data),
+  getProgress: (runId = "latest", signal) =>
+    api
+      .get("/progress", { params: { run_id: runId }, signal })
+      .then((r) => r.data),
+
+  getProgressHistory: (runId = "latest", signal) =>
+    api
+      .get("/progress/history", { params: { run_id: runId }, signal })
+      .then((r) => r.data),
 
   getInspections: (params = {}, signal) =>
     api.get("/inspections", { params, signal }).then((r) => r.data),
 
-  getInspectionById: (captureId, signal) =>
+  getInspectionById: (captureId, runId = "latest", signal) =>
     api
-      .get(`/inspections/${encodeURIComponent(captureId)}`, { signal })
+      .get(`/inspections/${encodeURIComponent(captureId)}`, {
+        params: { run_id: runId },
+        signal,
+      })
       .then((r) => r.data),
 
-  getViewpoints: (signal) =>
-    api.get("/viewpoints", { signal }).then((r) => r.data),
+  getViewpoints: (runId = "latest", signal) =>
+    api
+      .get("/viewpoints", { params: { run_id: runId }, signal })
+      .then((r) => r.data),
 
-  getRounds: (signal) => api.get("/rounds", { signal }).then((r) => r.data),
+  getRounds: (runId = "latest", signal) =>
+    api
+      .get("/rounds", { params: { run_id: runId }, signal })
+      .then((r) => r.data),
 
   getAlerts: (params = {}, signal) =>
     api.get("/alerts", { params, signal }).then((r) => r.data),
@@ -75,11 +94,14 @@ export const quadguardApi = {
   getLidar: (params = {}, signal) =>
     api.get("/lidar", { params, signal }).then((r) => r.data),
 
-  getReports: (signal) =>
-    api.get("/reports", { signal }).then((r) => r.data),
+  getReports: (runId = "latest", signal) =>
+    api
+      .get("/reports", { params: { run_id: runId }, signal })
+      .then((r) => r.data),
 
-  downloadReportPdf: (reportId) =>
+  downloadReportPdf: (reportId, runId = "latest") =>
     api.get(`/reports/${encodeURIComponent(reportId)}/pdf`, {
+      params: { run_id: runId || "latest" },
       responseType: "blob",
     }),
 

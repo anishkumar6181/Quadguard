@@ -1,4 +1,3 @@
-import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   TrendingUp,
@@ -11,8 +10,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 
-import { quadguardApi } from "../services/api";
-import { usePolling } from "../hooks/usePolling";
+import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
   AiInspectionResultsCard,
@@ -25,65 +23,17 @@ import {
 } from "../components/CloudTelemetrySections";
 
 const ProjectManagerDashboard = () => {
-  const [filters, setFilters] = useState({
-    round: "",
-    viewpoint: "",
-    status: "",
-    change: "",
-    page: 1,
-    limit: 10,
-  });
-
-  const fetchDashboardData = useCallback(
-    async (signal) => {
-      const [
-        overview,
-        progress,
-        viewpoints,
-        inspections,
-        alerts,
-        lidar,
-        rounds,
-        reports,
-      ] = await Promise.all([
-        quadguardApi.getSiteOverview(signal),
-        quadguardApi.getProgress(signal),
-        quadguardApi.getViewpoints(signal),
-        quadguardApi.getInspections(filters, signal),
-        quadguardApi.getAlerts({ limit: 10, page: 1 }, signal),
-        quadguardApi.getLidar({ limit: 10, page: 1 }, signal),
-        quadguardApi.getRounds(signal),
-        quadguardApi.getReports(signal),
-      ]);
-
-      return {
-        overview,
-        progress,
-        viewpoints,
-        inspections,
-        alerts,
-        lidar,
-        rounds,
-        reports,
-      };
-    },
-    [filters]
-  );
-
-  const { data, loading, isRefreshing, error, isStale, lastUpdated, refresh } =
-    usePolling(fetchDashboardData, 5000, [filters]);
-
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({
-      ...prev,
-      [key]: value,
-      page: 1,
-    }));
-  };
-
-  const handlePageChange = (newPage) => {
-    setFilters((prev) => ({ ...prev, page: newPage }));
-  };
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    loading,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
 
   if (loading && !data) {
     return (
@@ -116,12 +66,11 @@ const ProjectManagerDashboard = () => {
     );
   }
 
-  const overview = data?.overview || {};
-  const progressSummary = data?.progress?.summary || overview?.progress || {};
-  const tasks = data?.progress?.tasks || overview?.tasks || [];
-  const counters = overview?.counters || {};
-  const viewpoints = data?.viewpoints?.items || [];
-  const reports = data?.reports?.items || [];
+  const progressSummary = data?.progressSummary || {};
+  const activities = data?.activities || [];
+  const counters = data?.counters || {};
+  const viewpoints = data?.viewpoints || [];
+  const reports = data?.reports || [];
 
   const progress = Math.min(
     100,
@@ -131,7 +80,7 @@ const ProjectManagerDashboard = () => {
   const variance = Number(progressSummary?.variance || 0);
 
   const alertsCount = Number(counters?.activeAlerts || 0);
-  const uniqueInspections = Number(counters?.totalUniqueInspections || 0);
+  const totalRecords = Number(counters?.totalRecords ?? data?.count ?? 0);
 
   const circumference = 2 * Math.PI * 48;
   const offset = circumference - (progress / 100) * circumference;
@@ -139,7 +88,6 @@ const ProjectManagerDashboard = () => {
   return (
     <div className="min-h-screen w-full space-y-6 bg-[#f7f9fc] p-4 sm:p-6 lg:p-8">
       {/* HEADER */}
-
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">
@@ -152,6 +100,11 @@ const ProjectManagerDashboard = () => {
         </div>
 
         <SyncStatusBadge
+          selectedRunOption={selectedRunOption}
+          onSelectRun={setSelectedRunOption}
+          runs={data?.runs || []}
+          activeRunId={data?.run_id}
+          latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
           error={error}
           isStale={isStale}
@@ -167,10 +120,8 @@ const ProjectManagerDashboard = () => {
       />
 
       {/* KPI CARDS */}
-
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {/* SITE PROGRESS */}
-
         <Link
           to="/site-progress"
           className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
@@ -208,8 +159,7 @@ const ProjectManagerDashboard = () => {
           </div>
         </Link>
 
-        {/* UNIQUE INSPECTIONS */}
-
+        {/* INSPECTION RECORDS */}
         <Link
           to="/reports"
           className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
@@ -217,16 +167,16 @@ const ProjectManagerDashboard = () => {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-sm font-medium text-slate-500">
-                Unique Inspections
+                Inspection Records
               </p>
 
               <h2 className="mt-3 text-3xl font-bold text-slate-800">
-                {uniqueInspections}
+                {totalRecords}
               </h2>
 
               <p className="mt-2 text-xs text-slate-500">
                 {counters?.processedInspections ?? 0} processed ·{" "}
-                {reports.length} round reports
+                {reports.length} reports
               </p>
             </div>
 
@@ -245,7 +195,6 @@ const ProjectManagerDashboard = () => {
         </Link>
 
         {/* ALERTS */}
-
         <Link
           to="/alerts"
           className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
@@ -281,14 +230,11 @@ const ProjectManagerDashboard = () => {
       </div>
 
       {/* INSPECTION METRICS */}
-
       <InspectionMetricsBar counters={counters} />
 
       {/* MAIN CONTENT */}
-
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         {/* CONSTRUCTION PROGRESS */}
-
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
           <div className="flex items-center justify-between">
             <div>
@@ -376,9 +322,9 @@ const ProjectManagerDashboard = () => {
             </div>
           </div>
 
-          {tasks.length > 0 && (
+          {activities.length > 0 && (
             <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
-              {tasks.map((task) => (
+              {activities.map((task) => (
                 <div
                   key={task.task_id}
                   className="flex items-center justify-between text-xs"
@@ -387,7 +333,9 @@ const ProjectManagerDashboard = () => {
                     {task.name}
                   </span>
                   <span className="font-semibold text-slate-800">
-                    {task.actual_pct}% / {task.planned_pct}%
+                    {task.actual_pct}% / {task.planned_pct}% (
+                    {task.variance >= 0 ? `+${task.variance}` : task.variance}{" "}
+                    pp)
                   </span>
                 </div>
               ))}
@@ -403,8 +351,7 @@ const ProjectManagerDashboard = () => {
           </Link>
         </div>
 
-        {/* INSPECTION ACTIVITIES / VIEWPOINTS */}
-
+        {/* VIEWPOINT MONITORING */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-3">
           <div className="mb-6 flex items-center justify-between">
             <div>
@@ -413,7 +360,7 @@ const ProjectManagerDashboard = () => {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Site viewpoints tracked in AWS DynamoDB
+                Viewpoints observed in simulation {data?.run_id || ""}
               </p>
             </div>
 
@@ -439,13 +386,13 @@ const ProjectManagerDashboard = () => {
 
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-semibold text-slate-800">
-                      {vp.name} ({vp.viewpoint_id.toUpperCase()})
+                      {vp.name}
                     </h3>
 
                     <p className="mt-1 text-xs leading-5 text-slate-500">
                       Highest verified stage:{" "}
                       <span className="font-medium text-slate-700">
-                        {vp.highest_verified_stage || "None yet"}
+                        {vp.highest_verified_stage || "Baseline / None"}
                       </span>
                     </p>
 
@@ -460,7 +407,7 @@ const ProjectManagerDashboard = () => {
                   </div>
 
                   <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold capitalize text-blue-700">
-                    {vp.last_inspection?.status || vp.status || "tracked"}
+                    {vp.last_inspection?.status || "tracked"}
                   </span>
                 </div>
               ))
@@ -473,7 +420,7 @@ const ProjectManagerDashboard = () => {
                 </p>
 
                 <p className="mt-1 text-xs text-slate-400">
-                  Viewpoint records from qg_site_state will appear here.
+                  Viewpoint summaries will appear as inspections arrive.
                 </p>
               </div>
             )}
@@ -481,25 +428,22 @@ const ProjectManagerDashboard = () => {
 
           <div className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-400">
             <ClipboardList size={14} />
-            Live viewpoint telemetry retrieved from AWS DynamoDB
+            Live simulation telemetry retrieved via QuadGuard API proxy
           </div>
         </div>
       </div>
 
       {/* AI INSPECTION RESULTS & LIDAR MONITORING */}
-
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <AiInspectionResultsCard inspections={data?.inspections?.items || []} />
+        <AiInspectionResultsCard inspections={data?.inspections || []} />
         <LidarMonitoringCard lidar={data?.lidar} />
       </div>
 
       {/* ALERTS & RECENT REPORTS */}
-
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <AlertsOverviewCard alerts={data?.alerts?.items || []} />
+        <AlertsOverviewCard alerts={data?.alerts || []} />
 
         {/* RECENT REPORTS */}
-
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-5 flex items-center justify-between">
             <div>
@@ -508,7 +452,7 @@ const ProjectManagerDashboard = () => {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Round-wise AWS inspection reports
+                Round-wise inspection reports for {data?.run_id || "simulation"}
               </p>
             </div>
 
@@ -550,13 +494,8 @@ const ProjectManagerDashboard = () => {
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
                 <FileText className="mx-auto text-slate-300" size={30} />
-
                 <p className="mt-3 text-sm font-semibold text-slate-600">
                   No reports available
-                </p>
-
-                <p className="mt-1 text-xs text-slate-400">
-                  Round reports will appear here.
                 </p>
               </div>
             )}
@@ -565,20 +504,11 @@ const ProjectManagerDashboard = () => {
       </div>
 
       {/* INSPECTION HISTORY */}
-
       <InspectionHistorySection
-        inspectionsData={data?.inspections}
-        filters={filters}
-        onFilterChange={handleFilterChange}
-        onPageChange={handlePageChange}
-        rounds={data?.rounds?.items || []}
+        inspections={data?.inspections || []}
+        rounds={data?.rounds || []}
         viewpoints={viewpoints}
       />
-
-      <p className="text-xs text-slate-400">
-        Dashboard telemetry is retrieved directly from AWS DynamoDB via the
-        QuadGuard backend API.
-      </p>
     </div>
   );
 };

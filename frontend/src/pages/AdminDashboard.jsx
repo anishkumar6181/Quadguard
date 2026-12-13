@@ -1,4 +1,3 @@
-import { useCallback, useState } from "react";
 import {
   TrendingUp,
   FileText,
@@ -14,8 +13,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { quadguardApi } from "../services/api";
-import { usePolling } from "../hooks/usePolling";
+import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
   AiInspectionResultsCard,
@@ -71,77 +69,23 @@ function ProgressCircle({ progress }) {
 // ---------------- ADMIN DASHBOARD ----------------
 
 export default function AdminDashboard() {
-  const [filters, setFilters] = useState({
-    round: "",
-    viewpoint: "",
-    status: "",
-    change: "",
-    page: 1,
-    limit: 10,
-  });
-
-  const fetchAll = useCallback(
-    async (signal) => {
-      const [
-        health,
-        overview,
-        progress,
-        inspections,
-        alerts,
-        lidar,
-        rounds,
-        viewpoints,
-        reports,
-      ] = await Promise.all([
-        quadguardApi.getHealth(signal),
-        quadguardApi.getSiteOverview(signal),
-        quadguardApi.getProgress(signal),
-        quadguardApi.getInspections(filters, signal),
-        quadguardApi.getAlerts({ limit: 10, page: 1 }, signal),
-        quadguardApi.getLidar({ limit: 10, page: 1 }, signal),
-        quadguardApi.getRounds(signal),
-        quadguardApi.getViewpoints(signal),
-        quadguardApi.getReports(signal),
-      ]);
-
-      return {
-        health,
-        overview,
-        progress,
-        inspections,
-        alerts,
-        lidar,
-        rounds,
-        viewpoints,
-        reports,
-      };
-    },
-    [filters]
-  );
-
-  const { data, loading, isRefreshing, error, isStale, lastUpdated, refresh } =
-    usePolling(fetchAll, 5000, [filters]);
-
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({
-      ...prev,
-      [key]: value,
-      page: 1,
-    }));
-  };
-
-  const handlePageChange = (newPage) => {
-    setFilters((prev) => ({ ...prev, page: newPage }));
-  };
-
-  // ---------------- LOADING ----------------
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    loading,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
 
   if (loading && !data) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
-
           <p className="mt-4 text-sm text-slate-500">
             Loading Admin Dashboard...
           </p>
@@ -150,15 +94,11 @@ export default function AdminDashboard() {
     );
   }
 
-  // ---------------- INITIAL ERROR ----------------
-
   if (error && !data) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 p-6">
         <h2 className="font-semibold text-red-700">Dashboard Loading Failed</h2>
-
         <p className="mt-2 text-sm text-red-600">{error}</p>
-
         <button
           onClick={refresh}
           className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white"
@@ -169,34 +109,20 @@ export default function AdminDashboard() {
     );
   }
 
-  // ---------------- BACKEND DATA ----------------
-
-  const overview = data?.overview || {};
-  const progressData = data?.progress || {};
-  const counters = overview?.counters || {};
-  const health = data?.health || {};
+  const counters = data?.counters || {};
+  const progressSummary = data?.progressSummary || {};
+  const activities = data?.activities || [];
 
   const actualProgress = Math.min(
     100,
-    Math.max(
-      0,
-      Number(
-        progressData?.summary?.actualPct ??
-          overview?.progress?.actualPct ??
-          0
-      )
-    )
+    Math.max(0, Number(progressSummary?.actualPct || 0))
   );
-  const plannedProgress = Number(
-    progressData?.summary?.plannedPct ?? overview?.progress?.plannedPct ?? 0
-  );
-  const variance = Number(
-    progressData?.summary?.variance ?? overview?.progress?.variance ?? 0
-  );
+  const plannedProgress = Number(progressSummary?.plannedPct || 0);
+  const variance = Number(progressSummary?.variance || 0);
 
-  const reportsList = data?.reports?.items || [];
-  const alertsCount = Number(counters?.activeAlerts ?? 0);
-  const uniqueInspections = Number(counters?.totalUniqueInspections ?? 0);
+  const reportsList = data?.reports || [];
+  const alertsCount = Number(counters?.activeAlerts || 0);
+  const totalRecords = Number(counters?.totalRecords ?? data?.count ?? 0);
 
   const stats = [
     {
@@ -208,8 +134,8 @@ export default function AdminDashboard() {
       iconColor: "text-blue-600",
     },
     {
-      title: "Unique Inspections",
-      value: uniqueInspections,
+      title: "Inspection Records",
+      value: totalRecords,
       description: `${counters?.processedInspections ?? 0} processed · ${counters?.baselineInspections ?? 0} baseline`,
       icon: FileText,
       iconBg: "bg-purple-50",
@@ -225,50 +151,44 @@ export default function AdminDashboard() {
     },
   ];
 
-  const ddbConnected = Boolean(health?.dynamodb?.connected) && !error;
-  const latestRound =
-    overview?.site?.latest_round_id ?? overview?.site?.latest_round;
+  const apiConnected = !error && Boolean(data);
+  const latestRound = data?.rounds?.[data.rounds.length - 1]?.round_id;
 
   const systemStatus = [
     {
-      name: "Backend API",
+      name: "Backend API Proxy",
       status: error ? "Connection Error" : "Connected",
       icon: Wifi,
       active: !error,
     },
     {
-      name: "Cloud Processing",
-      status: ddbConnected ? "AWS Lambda Active" : "Unavailable",
+      name: "AWS Insights Cloud API",
+      status: apiConnected ? "Live Connected" : "Stale / Unavailable",
       icon: Cloud,
-      active: ddbConnected,
+      active: apiConnected,
     },
     {
-      name: "Data Synchronization",
-      status: ddbConnected
-        ? `DynamoDB (${health?.region || "ap-southeast-2"})`
-        : "DynamoDB Disconnected",
+      name: "Active Simulation Run",
+      status: data?.run_id || "None",
       icon: Database,
-      active: ddbConnected,
+      active: Boolean(data?.run_id) && apiConnected,
     },
     {
       name: "Site Monitoring",
       status:
-        ddbConnected && latestRound
-          ? `Active · Round ${String(latestRound).toUpperCase()}`
-          : ddbConnected
+        apiConnected && latestRound
+          ? `Round ${String(latestRound).toUpperCase()} (${data?.runs?.length || 0} runs)`
+          : apiConnected
             ? "Awaiting Telemetry"
             : "Stale / Unavailable",
       icon: Activity,
-      active: ddbConnected && Boolean(latestRound),
+      active: apiConnected && Boolean(latestRound),
     },
   ];
-
-  // ---------------- UI ----------------
 
   return (
     <div className="space-y-6">
       {/* PAGE INTRODUCTION */}
-
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Site Overview</h1>
@@ -279,6 +199,11 @@ export default function AdminDashboard() {
         </div>
 
         <SyncStatusBadge
+          selectedRunOption={selectedRunOption}
+          onSelectRun={setSelectedRunOption}
+          runs={data?.runs || []}
+          activeRunId={data?.run_id}
+          latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
           error={error}
           isStale={isStale}
@@ -294,7 +219,6 @@ export default function AdminDashboard() {
       />
 
       {/* KPI CARDS */}
-
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {stats.map((item) => {
           const Icon = item.icon;
@@ -327,14 +251,11 @@ export default function AdminDashboard() {
       </div>
 
       {/* INSPECTION COUNTERS */}
-
       <InspectionMetricsBar counters={counters} />
 
       {/* PROGRESS AND SYSTEM OVERVIEW */}
-
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {/* SITE PROGRESS */}
-
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-5 flex items-center justify-between">
             <div>
@@ -357,7 +278,6 @@ export default function AdminDashboard() {
           <div className="mt-5 grid grid-cols-3 gap-3">
             <div className="rounded-xl bg-blue-50 p-4">
               <p className="text-xs text-slate-500">Actual</p>
-
               <p className="mt-1 text-xl font-bold text-blue-700">
                 {actualProgress}%
               </p>
@@ -365,7 +285,6 @@ export default function AdminDashboard() {
 
             <div className="rounded-xl bg-slate-50 p-4">
               <p className="text-xs text-slate-500">Planned</p>
-
               <p className="mt-1 text-xl font-bold text-slate-700">
                 {plannedProgress}%
               </p>
@@ -373,7 +292,6 @@ export default function AdminDashboard() {
 
             <div className="rounded-xl bg-slate-50 p-4">
               <p className="text-xs text-slate-500">Variance</p>
-
               <p
                 className={`mt-1 text-xl font-bold ${
                   variance < 0 ? "text-amber-700" : "text-green-700"
@@ -383,6 +301,23 @@ export default function AdminDashboard() {
               </p>
             </div>
           </div>
+
+          {activities.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
+              {activities.map((act) => (
+                <div
+                  key={act.task_id}
+                  className="flex items-center justify-between text-xs"
+                >
+                  <span className="font-medium text-slate-600">{act.name}</span>
+                  <span className="font-semibold text-slate-800">
+                    Actual {act.actual_pct}% · Planned {act.planned_pct}% (
+                    {act.variance >= 0 ? `+${act.variance}` : act.variance} pp)
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           <Link
             to="/site-progress"
@@ -394,7 +329,6 @@ export default function AdminDashboard() {
         </div>
 
         {/* SYSTEM OVERVIEW */}
-
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-5">
             <h2 className="text-lg font-bold text-slate-900">
@@ -402,7 +336,7 @@ export default function AdminDashboard() {
             </h2>
 
             <p className="mt-1 text-sm text-slate-500">
-              Current AWS cloud & backend operational status
+              Current AWS cloud & simulation telemetry status
             </p>
           </div>
 
@@ -448,16 +382,14 @@ export default function AdminDashboard() {
       </div>
 
       {/* AI RESULTS & LIDAR TELEMETRY */}
-
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <AiInspectionResultsCard inspections={data?.inspections?.items || []} />
+        <AiInspectionResultsCard inspections={data?.inspections || []} />
         <LidarMonitoringCard lidar={data?.lidar} />
       </div>
 
       {/* ALERTS & RECENT REPORTS */}
-
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <AlertsOverviewCard alerts={data?.alerts?.items || []} />
+        <AlertsOverviewCard alerts={data?.alerts || []} />
 
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-5 flex items-center justify-between">
@@ -467,7 +399,7 @@ export default function AdminDashboard() {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Round-wise AWS inspection reports
+                Round-wise inspection reports for {data?.run_id || "simulation"}
               </p>
             </div>
 
@@ -512,13 +444,8 @@ export default function AdminDashboard() {
             ) : (
               <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
                 <FileText size={30} className="mx-auto text-slate-300" />
-
                 <p className="mt-3 text-sm font-semibold text-slate-600">
                   No reports available
-                </p>
-
-                <p className="mt-1 text-xs text-slate-400">
-                  Reports will appear here once rounds are recorded.
                 </p>
               </div>
             )}
@@ -527,14 +454,10 @@ export default function AdminDashboard() {
       </div>
 
       {/* INSPECTION HISTORY */}
-
       <InspectionHistorySection
-        inspectionsData={data?.inspections}
-        filters={filters}
-        onFilterChange={handleFilterChange}
-        onPageChange={handlePageChange}
-        rounds={data?.rounds?.items || []}
-        viewpoints={data?.viewpoints?.items || []}
+        inspections={data?.inspections || []}
+        rounds={data?.rounds || []}
+        viewpoints={data?.viewpoints || []}
       />
     </div>
   );

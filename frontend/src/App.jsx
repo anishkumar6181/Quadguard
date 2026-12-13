@@ -10,6 +10,7 @@ import {
 import api from "./services/api";
 
 import Layout from "./components/layout/MainLayout";
+import { SimulationProvider } from "./context/SimulationContext";
 import Login from "./pages/Login";
 
 import AdminDashboard from "./pages/AdminDashboard";
@@ -149,8 +150,9 @@ function AppContent() {
   // ---------------- APPLICATION ROUTES ----------------
 
   return (
-    <Layout user={session} onLogout={handleLogout}>
-      <Routes>
+    <SimulationProvider>
+      <Layout user={session} onLogout={handleLogout}>
+        <Routes>
 
         {/* Dashboard */}
 
@@ -239,7 +241,8 @@ function AppContent() {
         />
 
       </Routes>
-    </Layout>
+      </Layout>
+    </SimulationProvider>
   );
 }
 

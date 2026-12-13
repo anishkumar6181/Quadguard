@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   MapPin,
   Plus,
@@ -12,8 +12,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 
-import { quadguardApi } from "../services/api";
-import { usePolling } from "../hooks/usePolling";
+import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
   ConnectionErrorBanner,
@@ -36,15 +35,19 @@ const SiteMapping = () => {
   const [selectedId, setSelectedId] = useState(null);
   const [saved, setSaved] = useState(false);
 
-  const fetchViewpoints = useCallback(
-    (signal) => quadguardApi.getViewpoints(signal),
-    []
-  );
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    loading,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
 
-  const { data, loading, isRefreshing, error, isStale, lastUpdated, refresh } =
-    usePolling(fetchViewpoints, 5000);
-
-  const awsViewpoints = (data?.items || []).map((vp, index) => {
+  const awsViewpoints = (data?.viewpoints || []).map((vp, index) => {
     const fallbackPos =
       DEFAULT_MAP_POSITIONS[index % DEFAULT_MAP_POSITIONS.length];
     return {
@@ -125,6 +128,11 @@ const SiteMapping = () => {
         </div>
 
         <SyncStatusBadge
+          selectedRunOption={selectedRunOption}
+          onSelectRun={setSelectedRunOption}
+          runs={data?.runs || []}
+          activeRunId={data?.run_id}
+          latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
           error={error}
           isStale={isStale}
@@ -155,7 +163,7 @@ const SiteMapping = () => {
               </h2>
 
               <p className="mt-1 text-xs text-slate-400">
-                {awsViewpoints.length} AWS DynamoDB · {localViewpoints.length}{" "}
+                {awsViewpoints.length} AWS simulation · {localViewpoints.length}{" "}
                 session draft
               </p>
             </div>
@@ -186,7 +194,7 @@ const SiteMapping = () => {
               <p className="mt-1 text-xs text-slate-400">
                 {saved
                   ? "Draft viewpoints saved in this session"
-                  : "Read-only AWS viewpoints synced from qg_site_state"}
+                  : `Viewpoints derived from ${data?.run_id || "active simulation"}`}
               </p>
             </div>
 
@@ -262,34 +270,28 @@ const SiteMapping = () => {
             >
               {/* Illustrative Site Layout */}
               <div className="pointer-events-none absolute inset-0 p-5 sm:p-8">
-                {/* Main Building */}
                 <div className="absolute left-[24%] top-[18%] flex h-[43%] w-[52%] flex-col items-center justify-center rounded-lg border-2 border-slate-400 bg-slate-200/90">
                   <Building2 size={34} className="mb-2 text-slate-500" />
-
                   <span className="text-sm font-bold text-slate-700">
                     Main Building
                   </span>
-
                   <span className="mt-1 text-[10px] text-slate-500">
                     Construction Structure
                   </span>
                 </div>
 
-                {/* Material Storage Illustration */}
                 <div className="absolute bottom-[12%] left-[8%] flex h-[18%] w-[28%] items-center justify-center rounded-lg border-2 border-dashed border-slate-400 bg-slate-200/80">
                   <span className="text-center text-xs font-semibold text-slate-600">
                     Material Storage
                   </span>
                 </div>
 
-                {/* Open Site Area */}
                 <div className="absolute bottom-[12%] right-[8%] flex h-[18%] w-[28%] items-center justify-center rounded-lg border-2 border-dashed border-slate-400 bg-slate-200/80">
                   <span className="text-center text-xs font-semibold text-slate-600">
                     Open Site Area
                   </span>
                 </div>
 
-                {/* Entrance */}
                 <div className="absolute left-[42%] top-[77%] flex items-center gap-2">
                   <div className="h-2 w-2 rounded-full bg-slate-500" />
                   <span className="text-xs font-semibold text-slate-600">
@@ -334,16 +336,13 @@ const SiteMapping = () => {
                 </button>
               ))}
 
-              {/* Empty Map Hint */}
               {combinedViewpoints.length === 0 && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                   <div className="rounded-xl border border-slate-200 bg-white/95 px-5 py-4 text-center shadow-sm">
                     <MapPin size={27} className="mx-auto mb-2 text-blue-600" />
-
                     <p className="text-sm font-semibold text-slate-700">
                       Select your first viewpoint
                     </p>
-
                     <p className="mt-1 text-xs text-slate-500">
                       Click anywhere on the map
                     </p>
@@ -352,7 +351,6 @@ const SiteMapping = () => {
               )}
             </div>
 
-            {/* Map Footer */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-4 text-xs text-slate-500">
                 <span className="flex items-center gap-1.5">
@@ -366,7 +364,7 @@ const SiteMapping = () => {
               </div>
 
               <p className="text-xs text-slate-400">
-                Illustrative site layout – viewpoint telemetry from AWS DynamoDB
+                Illustrative site layout – viewpoint telemetry from AWS
               </p>
             </div>
           </div>
@@ -378,7 +376,6 @@ const SiteMapping = () => {
             <h2 className="text-lg font-bold text-slate-800">
               Inspection Viewpoints
             </h2>
-
             <p className="mt-1 text-xs text-slate-500">
               AWS site viewpoints and session draft locations
             </p>
@@ -390,11 +387,9 @@ const SiteMapping = () => {
                 <div className="mb-3 rounded-full bg-slate-100 p-4">
                   <MapPin size={27} className="text-slate-400" />
                 </div>
-
                 <h3 className="text-sm font-semibold text-slate-700">
                   No Viewpoints Found
                 </h3>
-
                 <p className="mt-2 max-w-[220px] text-xs leading-5 text-slate-400">
                   Click on the site map to add a draft viewpoint.
                 </p>
@@ -426,7 +421,7 @@ const SiteMapping = () => {
 
                         <p className="mt-1 text-[11px] text-slate-500">
                           {point.isAws
-                            ? `Stage: ${point.highest_verified_stage || "None yet"}`
+                            ? `Stage: ${point.highest_verified_stage || "Baseline / None"}`
                             : "Session Draft Location"}
                         </p>
                       </div>
@@ -439,7 +434,6 @@ const SiteMapping = () => {
             )}
           </div>
 
-          {/* Selected Point Details or Editor */}
           {selectedPoint && selectedPoint.isAws && (
             <div className="border-t border-slate-100 p-5 text-xs">
               <h3 className="mb-3 text-sm font-bold text-slate-800">
@@ -450,7 +444,7 @@ const SiteMapping = () => {
                   <span className="font-semibold text-slate-700">
                     Highest Verified Stage:{" "}
                   </span>
-                  {selectedPoint.highest_verified_stage || "None yet"}
+                  {selectedPoint.highest_verified_stage || "Baseline / None"}
                 </p>
                 <p>
                   <span className="font-semibold text-slate-700">
@@ -520,7 +514,6 @@ const SiteMapping = () => {
             </div>
           )}
 
-          {/* Actions */}
           <div className="space-y-3 border-t border-slate-100 p-5">
             <button
               type="button"
@@ -545,7 +538,6 @@ const SiteMapping = () => {
         </div>
       </div>
 
-      {/* Bottom Information */}
       <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex items-start gap-3">
           <div className="rounded-lg bg-blue-50 p-2 text-blue-600">
@@ -558,8 +550,8 @@ const SiteMapping = () => {
             </h3>
 
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              AWS viewpoints reflect live telemetry from DynamoDB table
-              qg_site_state without exposing internal LiDAR reference arrays.
+              AWS viewpoints reflect live telemetry for the active simulation
+              run without exposing internal sensor reference arrays.
             </p>
           </div>
         </div>

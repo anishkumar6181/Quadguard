@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import {
   FileText,
   Search,
@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 
 import { quadguardApi } from "../services/api";
-import { usePolling } from "../hooks/usePolling";
+import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
   ConnectionErrorBanner,
@@ -18,19 +18,23 @@ import {
 } from "../components/CloudTelemetrySections";
 
 const Reports = () => {
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    loading,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
+
   const [searchTerm, setSearchTerm] = useState("");
   const [downloadingId, setDownloadingId] = useState("");
   const [downloadError, setDownloadError] = useState("");
 
-  const fetchReports = useCallback(
-    (signal) => quadguardApi.getReports(signal),
-    []
-  );
-
-  const { data, loading, isRefreshing, error, isStale, lastUpdated, refresh } =
-    usePolling(fetchReports, 5000);
-
-  const reportHistory = data?.items || [];
+  const reportHistory = data?.reports || [];
 
   const filteredReports = reportHistory.filter((report) =>
     `${report.title || ""} ${report.summary || ""} ${report.roundId || ""} ${report.createdAt || ""}`
@@ -42,7 +46,11 @@ const Reports = () => {
     try {
       setDownloadError("");
       setDownloadingId(report.id);
-      const response = await quadguardApi.downloadReportPdf(report.id);
+      const targetRunId = data?.run_id || selectedRunOption || "latest";
+      const response = await quadguardApi.downloadReportPdf(
+        report.id,
+        targetRunId
+      );
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement("a");
       link.href = url;
@@ -82,11 +90,16 @@ const Reports = () => {
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Reports</h1>
           <p className="mt-1 text-sm text-slate-500">
-            View and download AWS round-based construction inspection reports
+            View and download round-based construction inspection reports
           </p>
         </div>
 
         <SyncStatusBadge
+          selectedRunOption={selectedRunOption}
+          onSelectRun={setSelectedRunOption}
+          runs={data?.runs || []}
+          activeRunId={data?.run_id}
+          latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
           error={error}
           isStale={isStale}
@@ -121,7 +134,7 @@ const Reports = () => {
                 {reportHistory.length}
               </h2>
               <p className="mt-1 text-xs text-slate-400">
-                Round reports retrieved from AWS DynamoDB
+                Generated for simulation {data?.run_id || "-"}
               </p>
             </div>
 
@@ -138,14 +151,12 @@ const Reports = () => {
                 Latest Report
               </p>
               <h2 className="mt-3 text-xl font-bold text-slate-800">
-                {latestReport
-                  ? latestReport.title
-                  : "No reports available"}
+                {latestReport ? latestReport.title : "No reports available"}
               </h2>
               <p className="mt-1 text-xs text-slate-400">
                 {latestReport
                   ? formatTimestamp(latestReport.createdAt)
-                  : "Waiting for round inspection data"}
+                  : "Waiting for inspection data"}
               </p>
             </div>
 
@@ -163,7 +174,7 @@ const Reports = () => {
           <div>
             <h2 className="text-lg font-bold text-slate-800">Report History</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Generated construction site inspection summaries
+              Construction site inspection summaries for {data?.run_id || "-"}
             </p>
           </div>
 

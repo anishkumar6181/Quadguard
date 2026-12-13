@@ -32,6 +32,10 @@ export const config = {
 
   awsRegion: process.env.AWS_REGION || "ap-southeast-2",
 
+  awsApiBaseUrl: String(process.env.AWS_API_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, ""),
+
   awsTimeoutMs: Math.max(1000, Number(process.env.AWS_TIMEOUT_MS || 8000)),
 
   requestTimeoutMs: Math.max(2000, Number(process.env.REQUEST_TIMEOUT_MS || 15000)),

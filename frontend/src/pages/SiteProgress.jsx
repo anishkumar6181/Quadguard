@@ -1,4 +1,3 @@
-import { useCallback } from "react";
 import {
   Building2,
   CheckCircle2,
@@ -18,8 +17,7 @@ import {
   YAxis,
 } from "recharts";
 
-import { quadguardApi } from "../services/api";
-import { usePolling } from "../hooks/usePolling";
+import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
   ConnectionErrorBanner,
@@ -27,18 +25,17 @@ import {
 } from "../components/CloudTelemetrySections";
 
 const SiteProgress = () => {
-  const fetchProgressData = useCallback(async (signal) => {
-    const [progress, history, rounds] = await Promise.all([
-      quadguardApi.getProgress(signal),
-      quadguardApi.getProgressHistory(signal),
-      quadguardApi.getRounds(signal),
-    ]);
-
-    return { progress, history, rounds };
-  }, []);
-
-  const { data, loading, isRefreshing, error, isStale, lastUpdated, refresh } =
-    usePolling(fetchProgressData, 5000);
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    loading,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
 
   if (loading && !data) {
     return (
@@ -70,10 +67,9 @@ const SiteProgress = () => {
     );
   }
 
-  const summary = data?.progress?.summary || {};
-  const tasks = data?.progress?.tasks || [];
-  const historyRounds = data?.history?.rounds || [];
-  const rounds = data?.rounds?.items || [];
+  const summary = data?.progressSummary || {};
+  const activities = data?.activities || [];
+  const rounds = data?.rounds || [];
 
   const actualPct = Math.min(
     100,
@@ -85,7 +81,7 @@ const SiteProgress = () => {
   );
   const variance = Number(summary.variance || 0);
 
-  const chartData = historyRounds.map((r) => ({
+  const chartData = rounds.map((r) => ({
     round: String(r.round_id || "").toUpperCase(),
     actual: r.actual_pct ?? 0,
     planned: r.planned_pct ?? 0,
@@ -97,7 +93,7 @@ const SiteProgress = () => {
       : variance < 0
         ? "Behind Schedule"
         : actualPct > 0
-          ? "On Track"
+          ? "On / Ahead"
           : "Awaiting Data";
 
   return (
@@ -108,12 +104,17 @@ const SiteProgress = () => {
           <div>
             <h1 className="text-2xl font-bold text-slate-800">Site Progress</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Actual vs planned construction progress, verified stages and
-              round-wise trends
+              Actual vs planned construction progress, variance and round-wise
+              trends
             </p>
           </div>
 
           <SyncStatusBadge
+            selectedRunOption={selectedRunOption}
+            onSelectRun={setSelectedRunOption}
+            runs={data?.runs || []}
+            activeRunId={data?.run_id}
+            latestRunId={data?.latest_run_id}
             lastUpdated={lastUpdated}
             error={error}
             isStale={isStale}
@@ -139,7 +140,7 @@ const SiteProgress = () => {
                 Overall Construction Progress
               </h2>
               <p className="text-sm text-slate-500">
-                Current completion status from AWS site state
+                Current completion status for simulation {data?.run_id || ""}
               </p>
             </div>
           </div>
@@ -199,7 +200,7 @@ const SiteProgress = () => {
                 Actual completion is {actualPct}% compared to {plannedPct}%
                 planned (schedule variance:{" "}
                 <span className="font-semibold text-slate-700">
-                  {variance >= 0 ? `+${variance}%` : `${variance}%`}
+                  {variance >= 0 ? `+${variance}` : variance} percentage points
                 </span>
                 ).
               </p>
@@ -263,7 +264,7 @@ const SiteProgress = () => {
           </div>
         </section>
 
-        {/* Task Breakdown & Verified Stages */}
+        {/* Construction Activity Breakdown */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-6 flex items-center gap-3">
             <div className="rounded-xl bg-indigo-50 p-3">
@@ -271,126 +272,73 @@ const SiteProgress = () => {
             </div>
             <div>
               <h2 className="text-lg font-semibold text-slate-800">
-                Task Progress & Verified Stages
+                Construction Activities
               </h2>
               <p className="text-sm text-slate-500">
-                Wall-by-wall actual vs planned completion and verified stages
+                Actual progress, planned progress and variance per activity
               </p>
             </div>
           </div>
 
-          {tasks.length === 0 ? (
+          {activities.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-sm text-slate-500">
-              No construction task records found in AWS DynamoDB.
+              No construction activity progress recorded in this simulation.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              {tasks.map((task) => {
-                const verifiedList = Array.isArray(task.verified)
-                  ? task.verified
-                  : task.verified && typeof task.verified === "object"
-                    ? Object.entries(task.verified)
-                        .filter(([, val]) => Boolean(val))
-                        .map(([k]) => k)
-                    : [];
-
-                return (
-                  <div
-                    key={task.task_id}
-                    className="rounded-xl border border-slate-200 p-5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-semibold text-slate-800">
-                        {task.name}
-                      </h3>
-                      <span
-                        className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
-                          task.variance < 0
-                            ? "bg-amber-50 text-amber-700"
-                            : "bg-green-50 text-green-700"
-                        }`}
-                      >
-                        {task.status || "tracked"}
-                      </span>
-                    </div>
-
-                    <div className="mt-4 flex items-baseline gap-4">
-                      <div>
-                        <p className="text-3xl font-bold text-slate-800">
-                          {task.actual_pct}%
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Actual (Planned: {task.planned_pct}%)
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                          task.variance < 0
-                            ? "bg-amber-50 text-amber-700"
-                            : "bg-green-50 text-green-700"
-                        }`}
-                      >
-                        Variance:{" "}
-                        {task.variance >= 0
-                          ? `+${task.variance}%`
-                          : `${task.variance}%`}
-                      </span>
-                    </div>
-
-                    <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-blue-600"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, task.actual_pct))}%`,
-                        }}
-                      />
-                    </div>
-
-                    {task.stages?.length > 0 && (
-                      <div className="mt-4">
-                        <p className="mb-2 text-xs font-semibold text-slate-600">
-                          Construction Stages
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {task.stages.map((stage, idx) => {
-                            const stageName = Array.isArray(stage)
-                              ? String(stage[0] || `Stage ${idx + 1}`)
-                              : typeof stage === "string"
-                                ? stage
-                                : stage?.name || stage?.id || `Stage ${idx + 1}`;
-                            const stageWeight =
-                              Array.isArray(stage) && typeof stage[1] === "number"
-                                ? ` (${Math.round(stage[1] * 100)}%)`
-                                : "";
-                            const isVerified = verifiedList.includes(stageName);
-                            return (
-                              <span
-                                key={stageName}
-                                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                                  isVerified
-                                    ? "bg-green-50 text-green-700"
-                                    : "bg-slate-100 text-slate-600"
-                                }`}
-                              >
-                                {isVerified ? "✓ " : ""}
-                                {stageName.replace(/_/g, " ")}
-                                {stageWeight}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {(task.planned_start || task.planned_finish) && (
-                      <p className="mt-3 text-xs text-slate-400">
-                        Schedule: {task.planned_start || "-"} to{" "}
-                        {task.planned_finish || "-"}
-                      </p>
-                    )}
+              {activities.map((task) => (
+                <div
+                  key={task.task_id}
+                  className="rounded-xl border border-slate-200 p-5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-semibold text-slate-800">
+                      {task.name}
+                    </h3>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
+                        task.variance < 0
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-green-50 text-green-700"
+                      }`}
+                    >
+                      {task.status || "tracked"}
+                    </span>
                   </div>
-                );
-              })}
+
+                  <div className="mt-4 flex items-baseline gap-4">
+                    <div>
+                      <p className="text-3xl font-bold text-slate-800">
+                        {task.actual_pct}%
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Actual (Planned: {task.planned_pct}%)
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                        task.variance < 0
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-green-50 text-green-700"
+                      }`}
+                    >
+                      Variance:{" "}
+                      {task.variance >= 0
+                        ? `+${task.variance} pp`
+                        : `${task.variance} pp`}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-blue-600"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, task.actual_pct))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
@@ -463,7 +411,7 @@ const SiteProgress = () => {
                 Round-Wise Inspection Timeline
               </h2>
               <p className="text-sm text-slate-500">
-                Recorded inspection rounds from AWS site state
+                Recorded inspection rounds for simulation {data?.run_id || ""}
               </p>
             </div>
           </div>
@@ -486,10 +434,9 @@ const SiteProgress = () => {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    Alerts linked: {round.alert_ids?.length || 0}
-                    {round.counters?.total !== undefined
-                      ? ` · Captures: ${round.counters.total}`
-                      : ""}
+                    Captures: {round.counters?.total ?? 0} · Actual:{" "}
+                    {round.actual_pct ?? 0}% · Alerts linked:{" "}
+                    {round.alert_ids?.length || 0}
                   </p>
                 </div>
               ))}

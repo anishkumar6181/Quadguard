@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import {
   AlertTriangle,
   BellRing,
@@ -8,8 +8,7 @@ import {
   Smartphone,
 } from "lucide-react";
 
-import { quadguardApi } from "../services/api";
-import { usePolling } from "../hooks/usePolling";
+import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
   ConnectionErrorBanner,
@@ -17,21 +16,24 @@ import {
 } from "../components/CloudTelemetrySections";
 
 function Alerts() {
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    loading,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
+
   const [filters, setFilters] = useState({
     type: "",
-    status: "",
     phone_status: "",
     page: 1,
     limit: 20,
   });
-
-  const fetchAlerts = useCallback(
-    (signal) => quadguardApi.getAlerts(filters, signal),
-    [filters]
-  );
-
-  const { data, loading, isRefreshing, error, isStale, lastUpdated, refresh } =
-    usePolling(fetchAlerts, 5000, [filters]);
 
   const handleFilterChange = (key, value) => {
     setFilters((prev) => ({ ...prev, [key]: value, page: 1 }));
@@ -50,13 +52,24 @@ function Alerts() {
     );
   }
 
-  const items = data?.items || [];
-  const summary = data?.summary || { total: 0, active: 0, resolved: 0 };
-  const pagination = data?.pagination || {
-    page: 1,
-    totalPages: 1,
-    total: 0,
-  };
+  const allAlerts = data?.alerts || [];
+  let filtered = allAlerts;
+  if (filters.type) {
+    filtered = filtered.filter((a) => a.type === filters.type);
+  }
+  if (filters.phone_status) {
+    filtered = filtered.filter((a) => a.phone_status === filters.phone_status);
+  }
+
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  const safePage = Math.min(filters.page, totalPages);
+  const offset = (safePage - 1) * filters.limit;
+  const items = filtered.slice(offset, offset + filters.limit);
+
+  const sentCount = allAlerts.filter((a) =>
+    ["sent", "sent_late"].includes(a.phone_status)
+  ).length;
 
   const phoneBadgeClass = (status) => {
     if (status === "sent") return "bg-green-50 text-green-700";
@@ -72,12 +85,17 @@ function Alerts() {
         <div>
           <h1 className="text-2xl font-bold text-[#17233c]">Alerts</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Monitor unexpected changes, stalled work and ntfy phone delivery
+            Monitor unexpected changes, stalled work and notification delivery
             status
           </p>
         </div>
 
         <SyncStatusBadge
+          selectedRunOption={selectedRunOption}
+          onSelectRun={setSelectedRunOption}
+          runs={data?.runs || []}
+          activeRunId={data?.run_id}
+          latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
           error={error}
           isStale={isStale}
@@ -101,7 +119,7 @@ function Alerts() {
                 Active Alerts
               </p>
               <h2 className="mt-2 text-3xl font-bold text-slate-800">
-                {summary.active ?? 0}
+                {allAlerts.length}
               </h2>
             </div>
             <div className="rounded-xl bg-amber-50 p-3 text-amber-600">
@@ -113,9 +131,11 @@ function Alerts() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-slate-500">Total Alerts</p>
-              <h2 className="mt-2 text-3xl font-bold text-slate-800">
-                {summary.total ?? 0}
+              <p className="text-sm font-medium text-slate-500">
+                Simulation Run
+              </p>
+              <h2 className="mt-2 truncate font-mono text-lg font-bold text-slate-800">
+                {data?.run_id || "N/A"}
               </h2>
             </div>
             <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
@@ -131,8 +151,7 @@ function Alerts() {
                 Phone Notifications Sent
               </p>
               <h2 className="mt-2 text-3xl font-bold text-slate-800">
-                {(summary.byPhoneStatus?.sent || 0) +
-                  (summary.byPhoneStatus?.sent_late || 0)}
+                {sentCount}
               </h2>
             </div>
             <div className="rounded-xl bg-green-50 p-3 text-green-600">
@@ -150,7 +169,7 @@ function Alerts() {
               Alert History & Delivery Status
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Notifications dispatched by AWS Lambda via ntfy
+              Alerts generated for {data?.run_id || "selected simulation"}
             </p>
           </div>
 
@@ -164,16 +183,6 @@ function Alerts() {
               <option value="">All Types</option>
               <option value="unexpected_change">Unexpected Change</option>
               <option value="work_stalled">Work Stalled</option>
-            </select>
-
-            <select
-              value={filters.status}
-              onChange={(e) => handleFilterChange("status", e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
-            >
-              <option value="">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="resolved">Resolved</option>
             </select>
 
             <select
@@ -203,7 +212,8 @@ function Alerts() {
                 No alerts found
               </h3>
               <p className="mt-1 text-sm text-slate-500">
-                No construction site alerts match the current filters.
+                No construction site alerts match the selected filters in this
+                simulation.
               </p>
             </div>
           ) : (
@@ -220,15 +230,6 @@ function Alerts() {
                     <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
                       {alert.type}
                     </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-                        alert.is_active
-                          ? "bg-amber-50 text-amber-700"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {alert.status}
-                    </span>
                   </div>
 
                   <p className="text-xs leading-5 text-slate-600">
@@ -236,7 +237,7 @@ function Alerts() {
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                    <span className="font-mono">{alert.alert_id}</span>
+                    {alert.seq !== null && <span>Seq #{alert.seq}</span>}
                     {alert.viewpoint_id && (
                       <span>Viewpoint: {alert.viewpoint_id.toUpperCase()}</span>
                     )}
@@ -244,7 +245,7 @@ function Alerts() {
                       <span>Round: {alert.round_id.toUpperCase()}</span>
                     )}
                     {alert.capture_id && (
-                      <span>Capture: {alert.capture_id}</span>
+                      <span className="font-mono">{alert.capture_id}</span>
                     )}
                   </div>
                 </div>
@@ -259,10 +260,12 @@ function Alerts() {
                     Phone: {alert.phone_status}
                   </span>
 
-                  <span className="flex items-center gap-1 text-xs text-slate-400">
-                    <Clock size={12} />
-                    {formatTimestamp(alert.created_at)}
-                  </span>
+                  {alert.created_at && (
+                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                      <Clock size={12} />
+                      {formatTimestamp(alert.created_at)}
+                    </span>
+                  )}
                 </div>
               </div>
             ))
@@ -271,15 +274,17 @@ function Alerts() {
 
         <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
           <span>
-            Page {pagination.page} of {pagination.totalPages} ({pagination.total}{" "}
-            alerts)
+            Page {safePage} of {totalPages} ({total} alerts)
           </span>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pagination.page <= 1}
+              disabled={safePage <= 1}
               onClick={() =>
-                setFilters((prev) => ({ ...prev, page: prev.page - 1 }))
+                setFilters((prev) => ({
+                  ...prev,
+                  page: Math.max(1, safePage - 1),
+                }))
               }
               className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-semibold disabled:opacity-40"
             >
@@ -287,9 +292,12 @@ function Alerts() {
             </button>
             <button
               type="button"
-              disabled={pagination.page >= pagination.totalPages}
+              disabled={safePage >= totalPages}
               onClick={() =>
-                setFilters((prev) => ({ ...prev, page: prev.page + 1 }))
+                setFilters((prev) => ({
+                  ...prev,
+                  page: Math.min(totalPages, safePage + 1),
+                }))
               }
               className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-semibold disabled:opacity-40"
             >

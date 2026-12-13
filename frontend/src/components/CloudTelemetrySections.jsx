@@ -6,15 +6,21 @@ import {
   Clock,
   Eye,
   Filter,
+  History,
   Radar,
   RefreshCw,
   Sparkles,
   WifiOff,
   X,
 } from "lucide-react";
-import { formatTimestamp } from "../utils/format";
+import { formatRunOptionLabel, formatTimestamp } from "../utils/format";
 
 export function SyncStatusBadge({
+  selectedRunOption = "latest",
+  onSelectRun,
+  runs = [],
+  activeRunId,
+  latestRunId,
   lastUpdated,
   error,
   isStale,
@@ -23,6 +29,41 @@ export function SyncStatusBadge({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {/* Simulation Selector Dropdown */}
+      {onSelectRun && (
+        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-sm">
+          <History size={14} className="shrink-0 text-blue-600" />
+          <select
+            aria-label="Select simulation run"
+            value={selectedRunOption}
+            onChange={(e) => onSelectRun(e.target.value)}
+            className="max-w-[240px] bg-transparent font-semibold text-slate-700 outline-none"
+          >
+            <option value="latest">Latest — Auto Refresh</option>
+            {runs.map((run) => (
+              <option key={run.run_id} value={run.run_id}>
+                {formatRunOptionLabel(run)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/* Current Run ID Pill */}
+      {activeRunId && (
+        <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 shadow-sm">
+          Run: {activeRunId}
+          {selectedRunOption === "latest" &&
+            latestRunId &&
+            latestRunId === activeRunId && (
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-blue-700">
+                Latest
+              </span>
+            )}
+        </span>
+      )}
+
+      {/* Connection Status Pill */}
       {error ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
           <WifiOff size={14} />
@@ -31,10 +72,11 @@ export function SyncStatusBadge({
       ) : (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700">
           <span className="h-2 w-2 rounded-full bg-green-500" />
-          Live AWS Sync
+          {selectedRunOption === "latest" ? "Live AWS Sync" : "Connected"}
         </span>
       )}
 
+      {/* Last Successful Refresh Time */}
       <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500 shadow-sm">
         <Clock size={13} className="text-slate-400" />
         {lastUpdated
@@ -55,7 +97,9 @@ export function SyncStatusBadge({
         >
           <RefreshCw
             size={13}
-            className={isRefreshing ? "animate-spin text-blue-600" : "text-slate-500"}
+            className={
+              isRefreshing ? "animate-spin text-blue-600" : "text-slate-500"
+            }
           />
           Refresh
         </button>
@@ -80,7 +124,7 @@ export function ConnectionErrorBanner({ error, isStale, onRetry }) {
         <div>
           <p className="font-semibold">
             {isStale
-              ? "Live update failed — showing last synced data"
+              ? "Temporary connection failure — showing last synced data (stale)"
               : "Unable to connect to QuadGuard backend"}
           </p>
           <p className="mt-0.5 opacity-90">{error}</p>
@@ -103,8 +147,8 @@ export function ConnectionErrorBanner({ error, isStale, onRetry }) {
 export function InspectionMetricsBar({ counters }) {
   const items = [
     {
-      label: "Unique Inspections",
-      value: counters?.totalUniqueInspections ?? 0,
+      label: "Total Records",
+      value: counters?.totalRecords ?? counters?.totalUniqueInspections ?? 0,
       tone: "text-slate-800 bg-slate-50",
     },
     {
@@ -123,7 +167,7 @@ export function InspectionMetricsBar({ counters }) {
       tone: "text-red-700 bg-red-50",
     },
     {
-      label: "Skipped",
+      label: "Not Inspected",
       value: counters?.skippedInspections ?? 0,
       tone: "text-amber-700 bg-amber-50",
     },
@@ -142,17 +186,14 @@ export function InspectionMetricsBar({ counters }) {
             Inspection Pipeline Breakdown
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Processed inspection counts from AWS DynamoDB
+            Actual inspection result counts for the active simulation
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {items.map((item) => (
-          <div
-            key={item.label}
-            className={`rounded-xl px-4 py-3 ${item.tone}`}
-          >
+          <div key={item.label} className={`rounded-xl px-4 py-3 ${item.tone}`}>
             <p className="text-xs font-medium opacity-80">{item.label}</p>
             <p className="mt-1 text-2xl font-bold">{item.value}</p>
           </div>
@@ -168,8 +209,7 @@ export function AiInspectionResultsCard({ inspections = [] }) {
       item.normalized_status === "processed" ||
       item.nova_valid !== null ||
       item.stage_seen ||
-      item.changes?.length > 0 ||
-      item.image_issues?.length > 0
+      item.change !== null
   );
 
   return (
@@ -180,7 +220,7 @@ export function AiInspectionResultsCard({ inspections = [] }) {
             AI Inspection Results
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Amazon Nova analysis, confidence, stages and image quality
+            Detected changes, confidence, construction stage and AI mode
           </p>
         </div>
         <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
@@ -192,16 +232,16 @@ export function AiInspectionResultsCard({ inspections = [] }) {
         <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
           <Sparkles size={28} className="mx-auto text-slate-300" />
           <p className="mt-3 text-sm font-semibold text-slate-600">
-            No AI inspection results available
+            No processed AI inspection results yet
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            AI comparison results will appear once inspections are processed.
+            AI comparison results will appear as captures are processed.
           </p>
         </div>
       ) : (
         <div className="space-y-3">
           {aiItems.slice(0, 5).map((item) => {
-            const validAi = item.nova_valid === true;
+            const explicitInvalid = item.nova_valid === false;
             return (
               <div
                 key={item.capture_id}
@@ -220,12 +260,16 @@ export function AiInspectionResultsCard({ inspections = [] }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        validAi
-                          ? "bg-green-50 text-green-700"
-                          : "bg-red-50 text-red-700"
+                        explicitInvalid
+                          ? "bg-red-50 text-red-700"
+                          : "bg-green-50 text-green-700"
                       }`}
                     >
-                      {validAi ? "Nova Valid" : "AI Invalid / Failed"}
+                      {explicitInvalid
+                        ? "AI Invalid / Failed"
+                        : item.nova_valid === true
+                          ? "Nova Valid"
+                          : "Processed"}
                     </span>
 
                     {item.ai_mode && (
@@ -267,17 +311,9 @@ export function AiInspectionResultsCard({ inspections = [] }) {
                   </div>
                 </div>
 
-                {(item.changes?.length > 0 || item.reason) && (
+                {item.reason && (
                   <p className="mt-2 text-xs leading-5 text-slate-600">
-                    {item.changes?.length > 0
-                      ? `Findings: ${item.changes.join(", ")}`
-                      : item.reason}
-                  </p>
-                )}
-
-                {item.image_issues?.length > 0 && (
-                  <p className="mt-1.5 text-xs font-medium text-amber-700">
-                    Image issues: {item.image_issues.join(", ")}
+                    {item.reason}
                   </p>
                 )}
               </div>
@@ -301,7 +337,7 @@ export function LidarMonitoringCard({ lidar }) {
             LiDAR Monitoring
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Sensor health, depth changes and camera–LiDAR agreement
+            Sensor health, depth changes and movement detection
           </p>
         </div>
         <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
@@ -348,9 +384,8 @@ export function LidarMonitoringCard({ lidar }) {
       ) : (
         <div className="space-y-2.5">
           {readings.slice(0, 6).map((item) => {
-            const healthy = ["ok", "valid", "healthy", "normal"].includes(
-              String(item.lidar_status || "").toLowerCase()
-            );
+            const healthy =
+              item.lidar_status === "ok" || item.lidar_valid_pct !== null;
             return (
               <div
                 key={item.capture_id || item.viewpoint_id}
@@ -391,17 +426,11 @@ export function LidarMonitoringCard({ lidar }) {
                     className={`rounded-full px-2.5 py-0.5 font-semibold ${
                       healthy
                         ? "bg-green-50 text-green-700"
-                        : "bg-red-50 text-red-700"
+                        : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    {item.lidar_status || "Unknown"}
+                    {item.lidar_status || "No Reading"}
                   </span>
-
-                  {item.camera_lidar && (
-                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
-                      Cam–LiDAR: {item.camera_lidar}
-                    </span>
-                  )}
                 </div>
               </div>
             );
@@ -421,7 +450,7 @@ export function AlertsOverviewCard({ alerts = [] }) {
             Alerts & Notifications
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            AWS alerts and ntfy phone delivery status
+            Generated alerts and phone delivery status
           </p>
         </div>
         <div className="rounded-xl bg-amber-50 p-2.5 text-amber-600">
@@ -433,7 +462,7 @@ export function AlertsOverviewCard({ alerts = [] }) {
         <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
           <CheckCircle2 size={28} className="mx-auto text-slate-300" />
           <p className="mt-3 text-sm font-semibold text-slate-600">
-            No alerts recorded
+            No alerts in this simulation
           </p>
           <p className="mt-1 text-xs text-slate-400">
             Unexpected changes and stalled work alerts will appear here.
@@ -478,10 +507,12 @@ export function AlertsOverviewCard({ alerts = [] }) {
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-                  <span>Status: {alert.status}</span>
+                  {alert.seq !== null && <span>Seq #{alert.seq}</span>}
                   {alert.viewpoint_id && <span>VP: {alert.viewpoint_id}</span>}
                   {alert.round_id && <span>Round: {alert.round_id}</span>}
-                  <span>{formatTimestamp(alert.created_at)}</span>
+                  {alert.created_at && (
+                    <span>{formatTimestamp(alert.created_at)}</span>
+                  )}
                 </div>
               </div>
             );
@@ -493,32 +524,74 @@ export function AlertsOverviewCard({ alerts = [] }) {
 }
 
 export function InspectionHistorySection({
-  inspectionsData,
-  filters,
-  onFilterChange,
-  onPageChange,
+  inspections = [],
   rounds = [],
   viewpoints = [],
 }) {
+  const [filters, setFilters] = useState({
+    round: "",
+    viewpoint: "",
+    status: "",
+    change: "",
+    page: 1,
+    limit: 10,
+  });
   const [selectedInspection, setSelectedInspection] = useState(null);
 
-  const items = inspectionsData?.items || [];
-  const pagination = inspectionsData?.pagination || {
-    page: 1,
-    totalPages: 1,
-    total: 0,
+  const handleFilterChange = (key, value) => {
+    setFilters((prev) => ({ ...prev, [key]: value, page: 1 }));
   };
+
+  let filtered = inspections;
+  if (filters.round) {
+    filtered = filtered.filter(
+      (i) => String(i.round_id || "").toLowerCase() === filters.round.toLowerCase()
+    );
+  }
+  if (filters.viewpoint) {
+    filtered = filtered.filter(
+      (i) =>
+        String(i.viewpoint_id || "").toLowerCase() ===
+        filters.viewpoint.toLowerCase()
+    );
+  }
+  if (filters.status) {
+    filtered = filtered.filter(
+      (i) => i.normalized_status === filters.status
+    );
+  }
+  if (filters.change === "true") {
+    filtered = filtered.filter(
+      (i) =>
+        i.change === true ||
+        String(i.change || "").toLowerCase() === "changed"
+    );
+  } else if (filters.change === "false") {
+    filtered = filtered.filter(
+      (i) =>
+        i.change === false ||
+        String(i.change || "").toLowerCase() === "unchanged" ||
+        i.change === null
+    );
+  }
+
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  const safePage = Math.min(filters.page, totalPages);
+  const offset = (safePage - 1) * filters.limit;
+  const pageItems = filtered.slice(offset, offset + filters.limit);
 
   const statusBadge = (item) => {
     const s = item.normalized_status;
-    if (s === "processed" && item.nova_valid === true) {
+    if (s === "processed" && item.nova_valid !== false) {
       return "bg-green-50 text-green-700";
     }
-    if (s === "processed" && item.nova_valid !== true) {
+    if (s === "processed" && item.nova_valid === false) {
       return "bg-amber-50 text-amber-700";
     }
     if (s === "baseline") return "bg-blue-50 text-blue-700";
     if (s === "rejected") return "bg-red-50 text-red-700";
+    if (s === "duplicate") return "bg-purple-50 text-purple-700";
     return "bg-slate-100 text-slate-600";
   };
 
@@ -530,7 +603,7 @@ export function InspectionHistorySection({
             Inspection History
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Robot captures, viewpoints, stages and inspection outcomes
+            Processed, baseline, rejected, duplicate and not-inspected captures
           </p>
         </div>
 
@@ -540,7 +613,7 @@ export function InspectionHistorySection({
 
           <select
             value={filters.round}
-            onChange={(e) => onFilterChange("round", e.target.value)}
+            onChange={(e) => handleFilterChange("round", e.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
           >
             <option value="">All Rounds</option>
@@ -553,7 +626,7 @@ export function InspectionHistorySection({
 
           <select
             value={filters.viewpoint}
-            onChange={(e) => onFilterChange("viewpoint", e.target.value)}
+            onChange={(e) => handleFilterChange("viewpoint", e.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
           >
             <option value="">All Viewpoints</option>
@@ -566,19 +639,20 @@ export function InspectionHistorySection({
 
           <select
             value={filters.status}
-            onChange={(e) => onFilterChange("status", e.target.value)}
+            onChange={(e) => handleFilterChange("status", e.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
           >
             <option value="">All Statuses</option>
             <option value="processed">Processed</option>
             <option value="baseline">Baseline</option>
             <option value="rejected">Rejected</option>
-            <option value="not_inspected">Skipped / Not Inspected</option>
+            <option value="not_inspected">Not Inspected</option>
+            <option value="duplicate">Duplicate</option>
           </select>
 
           <select
             value={filters.change}
-            onChange={(e) => onFilterChange("change", e.target.value)}
+            onChange={(e) => handleFilterChange("change", e.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-blue-400"
           >
             <option value="">All Changes</option>
@@ -592,8 +666,8 @@ export function InspectionHistorySection({
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <th className="px-5 py-3.5">Seq</th>
               <th className="px-5 py-3.5">Capture ID</th>
-              <th className="px-5 py-3.5">Robot</th>
               <th className="px-5 py-3.5">Round / VP</th>
               <th className="px-5 py-3.5">Stage</th>
               <th className="px-5 py-3.5">Outcome</th>
@@ -603,7 +677,7 @@ export function InspectionHistorySection({
           </thead>
 
           <tbody className="divide-y divide-slate-100">
-            {items.length === 0 ? (
+            {pageItems.length === 0 ? (
               <tr>
                 <td
                   colSpan="7"
@@ -613,16 +687,16 @@ export function InspectionHistorySection({
                 </td>
               </tr>
             ) : (
-              items.map((item) => (
+              pageItems.map((item) => (
                 <tr
                   key={item.capture_id}
                   className="transition hover:bg-slate-50"
                 >
+                  <td className="px-5 py-4 text-xs font-semibold text-slate-500">
+                    {item.seq ?? "-"}
+                  </td>
                   <td className="px-5 py-4 font-mono text-xs font-semibold text-slate-800">
                     {item.capture_id}
-                  </td>
-                  <td className="px-5 py-4 text-xs text-slate-600">
-                    {item.robot_id || "-"}
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-600">
                     {(item.round_id || "-").toUpperCase()} ·{" "}
@@ -638,14 +712,10 @@ export function InspectionHistorySection({
                       )}`}
                     >
                       {item.status}
-                      {item.normalized_status === "processed" &&
-                      item.nova_valid !== true
-                        ? " (AI Invalid)"
-                        : ""}
                     </span>
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-500">
-                    {formatTimestamp(item.timestamp || item.received_at)}
+                    {formatTimestamp(item.timestamp)}
                   </td>
                   <td className="px-5 py-4 text-right">
                     <button
@@ -667,23 +737,29 @@ export function InspectionHistorySection({
       {/* Pagination */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-3.5 text-xs text-slate-500">
         <span>
-          Page {pagination.page} of {pagination.totalPages} ({pagination.total}{" "}
-          records)
+          Page {safePage} of {totalPages} ({total} records)
         </span>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={pagination.page <= 1}
-            onClick={() => onPageChange(pagination.page - 1)}
+            disabled={safePage <= 1}
+            onClick={() =>
+              setFilters((prev) => ({ ...prev, page: Math.max(1, safePage - 1) }))
+            }
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 disabled:opacity-40"
           >
             Previous
           </button>
           <button
             type="button"
-            disabled={pagination.page >= pagination.totalPages}
-            onClick={() => onPageChange(pagination.page + 1)}
+            disabled={safePage >= totalPages}
+            onClick={() =>
+              setFilters((prev) => ({
+                ...prev,
+                page: Math.min(totalPages, safePage + 1),
+              }))
+            }
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 disabled:opacity-40"
           >
             Next
@@ -749,9 +825,8 @@ export function InspectionHistorySection({
                 </p>
               </div>
               <div>
-                <span className="text-slate-400">AI Valid / Mode</span>
+                <span className="text-slate-400">AI Mode</span>
                 <p className="mt-0.5 font-semibold text-slate-800">
-                  {String(selectedInspection.nova_valid ?? "N/A")} ·{" "}
                   {selectedInspection.ai_mode || "N/A"}
                 </p>
               </div>
@@ -778,15 +853,25 @@ export function InspectionHistorySection({
                 </p>
               </div>
               <div>
-                <span className="text-slate-400">Camera–LiDAR</span>
+                <span className="text-slate-400">Change / Confidence</span>
                 <p className="mt-0.5 font-semibold text-slate-800">
-                  {selectedInspection.camera_lidar || "N/A"}
+                  {String(selectedInspection.change ?? "N/A")} ·{" "}
+                  {selectedInspection.confidence !== null
+                    ? `${Math.round(selectedInspection.confidence * 100)}%`
+                    : "N/A"}
                 </p>
               </div>
             </div>
 
+            {selectedInspection.flags?.length > 0 && (
+              <div className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-800">
+                <span className="font-semibold">Flags: </span>
+                {selectedInspection.flags.join(", ")}
+              </div>
+            )}
+
             {selectedInspection.reason && (
-              <div className="mt-4 rounded-xl border border-slate-100 p-3 text-xs text-slate-600">
+              <div className="mt-3 rounded-xl border border-slate-100 p-3 text-xs text-slate-600">
                 <span className="font-semibold text-slate-800">Reason: </span>
                 {selectedInspection.reason}
               </div>

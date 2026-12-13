@@ -6,18 +6,10 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 
 import { config } from "./config.js";
-import { checkDynamoDbHealth } from "./aws.js";
 import {
-  getAlerts,
-  getInspectionByCaptureId,
-  getInspections,
-  getLidarTelemetry,
-  getProgress,
-  getProgressHistory,
-  getRounds,
-  getSiteOverview,
-  getViewpoints
-} from "./services/quadguardService.js";
+  checkInsightsApiHealth,
+  fetchAwsInsights
+} from "./services/insightsService.js";
 import {
   getItem,
   putItem,
@@ -41,7 +33,7 @@ const router = Router();
 const table = config.tables;
 
 // TEMPORARY LOCAL USERS
-// These accounts are created automatically in memory for dashboard authentication.
+// These accounts are used for dashboard authentication.
 const defaultUsers = [
   {
     id: "admin@quadguard.com",
@@ -81,8 +73,21 @@ const loginLimiter = rateLimit({
   message: { message: "Too many login attempts. Please try again later." }
 });
 
-// Query validation schemas
+const runIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9._:-]+$/, "Invalid run_id format")
+  .optional()
+  .default("latest");
+
+const insightsQuerySchema = z.object({
+  run_id: runIdSchema
+});
+
 const inspectionsQuerySchema = z.object({
+  run_id: runIdSchema,
   round: z.string().trim().max(64).optional(),
   round_id: z.string().trim().max(64).optional(),
   viewpoint: z.string().trim().max(64).optional(),
@@ -91,30 +96,27 @@ const inspectionsQuerySchema = z.object({
   change: z.string().trim().max(40).optional(),
   search: z.string().trim().max(120).optional(),
   sort: z.enum(["asc", "desc"]).optional().default("desc"),
-  sortBy: z.enum(["default", "timestamp", "capture_id"]).optional().default("default"),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional().default(20)
+  limit: z.coerce.number().int().min(1).max(200).optional().default(50)
 });
 
 const alertsQuerySchema = z.object({
+  run_id: runIdSchema,
   type: z.string().trim().max(64).optional(),
   status: z.string().trim().max(40).optional(),
   phone_status: z.string().trim().max(40).optional(),
   round: z.string().trim().max(64).optional(),
-  round_id: z.string().trim().max(64).optional(),
   viewpoint: z.string().trim().max(64).optional(),
-  viewpoint_id: z.string().trim().max(64).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional().default(20)
+  limit: z.coerce.number().int().min(1).max(200).optional().default(50)
 });
 
 const lidarQuerySchema = z.object({
+  run_id: runIdSchema,
   round: z.string().trim().max(64).optional(),
-  round_id: z.string().trim().max(64).optional(),
   viewpoint: z.string().trim().max(64).optional(),
-  viewpoint_id: z.string().trim().max(64).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional().default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional().default(20)
+  limit: z.coerce.number().int().min(1).max(200).optional().default(50)
 });
 
 const captureIdParamSchema = z
@@ -139,109 +141,33 @@ function parseOrBadRequest(schema, input, res) {
   return parsed.data;
 }
 
-function buildAwsReports(roundsData, overview, inspectionsData) {
-  const reportsByRound = new Map();
-
-  for (const round of roundsData?.items || []) {
-    const actualPct =
-      round.progress?.actual_pct ??
-      round.progress?.overall_actual_pct ??
-      round.actual_pct ??
-      overview?.progress?.actualPct ??
-      0;
-    const roundLabel = String(round.round_id || "").toUpperCase();
-    const totalInRound =
-      round.counters?.total ??
-      round.counters?.unique ??
-      round.counters?.processed ??
-      null;
-
-    reportsByRound.set(round.round_id, {
-      id: `round-${round.round_id}`,
-      roundId: round.round_id,
-      roundNumber: round.round_number || 0,
-      title: `Round ${roundLabel} Construction Inspection Report`,
-      summary:
-        totalInRound !== null
-          ? `Automated AWS inspection summary for ${roundLabel} (${totalInRound} captures, ${actualPct}% actual progress).`
-          : `Automated AWS inspection summary for ${roundLabel}.`,
-      createdAt: round.date || overview?.site?.updated_at || overview?.fetchedAt || null,
-      source: "aws",
-      alertCount: Array.isArray(round.alert_ids) ? round.alert_ids.length : 0
-    });
-  }
-
-  // Also derive reports for rounds present in qg_inspections (e.g., r0) before round# snapshots exist
-  const inspectionsByRound = new Map();
-  for (const insp of inspectionsData?.items || []) {
-    if (!insp.round_id) continue;
-    if (!inspectionsByRound.has(insp.round_id)) {
-      inspectionsByRound.set(insp.round_id, []);
+function createRequestAbortSignal(req) {
+  const controller = new AbortController();
+  req.on("close", () => {
+    if (!req.complete) {
+      controller.abort();
     }
-    inspectionsByRound.get(insp.round_id).push(insp);
-  }
-
-  for (const [roundId, list] of inspectionsByRound.entries()) {
-    if (reportsByRound.has(roundId)) continue;
-    const roundLabel = String(roundId).toUpperCase();
-    const match = String(roundId).match(/(\d+)/);
-    const roundNumber = match ? Number(match[1]) : 0;
-    const latestTs = list
-      .map((i) => i.timestamp || i.received_at)
-      .filter(Boolean)
-      .sort()
-      .pop();
-
-    reportsByRound.set(roundId, {
-      id: `round-${roundId}`,
-      roundId,
-      roundNumber,
-      title: `Round ${roundLabel} Inspection Capture Summary`,
-      summary: `Live AWS DynamoDB summary for ${roundLabel}: ${list.length} capture record(s) logged (${overview?.progress?.actualPct ?? 0}% site progress).`,
-      createdAt: latestTs || overview?.site?.updated_at || overview?.fetchedAt || null,
-      source: "aws",
-      alertCount: list.filter((i) => Boolean(i.alert_id)).length
-    });
-  }
-
-  const reports = Array.from(reportsByRound.values()).sort(
-    (a, b) => (b.roundNumber || 0) - (a.roundNumber || 0)
-  );
-
-  if (overview?.site) {
-    const siteName =
-      overview.site.site_name || overview.site.name || "QuadGuard Site";
-    reports.push({
-      id: "site-summary",
-      roundId: overview.site.latest_round_id || overview.site.latest_round || "live",
-      roundNumber: -1,
-      title: `${siteName} — Live AWS Site Summary Report`,
-      summary: `${overview.counters?.totalUniqueInspections ?? 0} unique inspections, ${overview.counters?.duplicates ?? 0} duplicates, ${overview.counters?.activeAlerts ?? 0} active alerts, ${overview.progress?.actualPct ?? 0}% actual progress.`,
-      createdAt: overview.site.updated_at || overview.fetchedAt || null,
-      source: "aws",
-      alertCount: overview.counters?.activeAlerts ?? 0
-    });
-  }
-
-  return reports;
+  });
+  return controller.signal;
 }
 
 // HEALTH CHECK (Public)
 router.get(
   "/health",
   asyncHandler(async (req, res) => {
-    const dynamodb = await checkDynamoDbHealth();
+    const awsApi = await checkInsightsApiHealth();
     res.status(200).json({
       status: "ok",
       service: "QuadGuard API",
-      database: "AWS DynamoDB",
+      database: "AWS Insights API",
       region: config.awsRegion,
-      tables: {
-        inspections: config.awsTables.inspections,
-        alerts: config.awsTables.alerts,
-        state: config.awsTables.state
+      awsApi,
+      dynamodb: {
+        connected: awsApi.connected,
+        status: awsApi.status,
+        siteRecordPresent: Boolean(awsApi.latestRunId),
+        latencyMs: awsApi.latencyMs
       },
-      dynamodb,
       timestamp: new Date().toISOString()
     });
   })
@@ -294,57 +220,183 @@ router.get("/auth/me", (req, res) => {
   res.json({ user: req.user });
 });
 
-// CENTRALISED SITE OVERVIEW (AWS DynamoDB)
+// AWS INSIGHTS PROXY (Primary live/historical simulation endpoint)
+router.get(
+  "/insights",
+  asyncHandler(async (req, res) => {
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const signal = createRequestAbortSignal(req);
+    const data = await fetchAwsInsights(params.run_id, signal);
+    res.json(data);
+  })
+);
+
+// CENTRALISED SITE OVERVIEW
 router.get(
   "/site/overview",
   asyncHandler(async (req, res) => {
-    const overview = await getSiteOverview();
-    res.json(overview);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+
+    res.json({
+      run_id: data.run_id,
+      latest_run_id: data.latest_run_id,
+      runs: data.runs,
+      site: {
+        id: "site",
+        site_name: "QuadGuard Site",
+        latest_round_id: data.rounds[data.rounds.length - 1]?.round_id || null,
+        run_id: data.run_id,
+        updated_at: data.fetchedAt
+      },
+      counters: data.counters,
+      progress: data.progressSummary,
+      tasks: data.activities,
+      recentAlerts: data.alerts.slice(0, 5),
+      recentInspections: data.inspections.slice(0, 5),
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// PROGRESS & TASK BREAKDOWN (AWS DynamoDB)
+// PROGRESS & TASK BREAKDOWN
 router.get(
   "/progress",
   asyncHandler(async (req, res) => {
-    const progress = await getProgress();
-    res.json(progress);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+
+    res.json({
+      run_id: data.run_id,
+      latest_run_id: data.latest_run_id,
+      summary: data.progressSummary,
+      tasks: data.activities,
+      progress: data.progress,
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// ROUND-WISE PROGRESS HISTORY (AWS DynamoDB)
+// ROUND-WISE PROGRESS HISTORY
 router.get(
   "/progress/history",
   asyncHandler(async (req, res) => {
-    const history = await getProgressHistory();
-    res.json(history);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+
+    res.json({
+      run_id: data.run_id,
+      latest_run_id: data.latest_run_id,
+      rounds: data.rounds,
+      tasks: data.activities,
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// INSPECTIONS LIST WITH FILTERING & PAGINATION (AWS DynamoDB)
+// INSPECTIONS LIST WITH FILTERING & PAGINATION
 router.get(
   "/inspections",
   asyncHandler(async (req, res) => {
     const params = parseOrBadRequest(inspectionsQuerySchema, req.query, res);
     if (!params) return;
 
-    const result = await getInspections({
-      round: params.round || params.round_id,
-      viewpoint: params.viewpoint || params.viewpoint_id,
-      status: params.status,
-      change: params.change,
-      search: params.search,
-      sort: params.sort,
-      sortBy: params.sortBy,
-      page: params.page,
-      limit: params.limit
-    });
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+    let items = [...data.inspections];
 
-    res.json(result);
+    const roundFilter = params.round || params.round_id;
+    if (roundFilter) {
+      const r = roundFilter.toLowerCase();
+      items = items.filter((i) => String(i.round_id || "").toLowerCase() === r);
+    }
+
+    const vpFilter = params.viewpoint || params.viewpoint_id;
+    if (vpFilter) {
+      const v = vpFilter.toLowerCase();
+      items = items.filter((i) => String(i.viewpoint_id || "").toLowerCase() === v);
+    }
+
+    if (params.status) {
+      const s = params.status.toLowerCase().replace(/\s+/g, "_");
+      if (s === "skipped" || s === "not_inspected") {
+        items = items.filter((i) =>
+          ["skipped", "not_inspected"].includes(i.normalized_status)
+        );
+      } else {
+        items = items.filter((i) => i.normalized_status === s);
+      }
+    }
+
+    if (params.change !== undefined && params.change !== "") {
+      const c = params.change.toLowerCase();
+      if (["true", "yes", "1", "changed"].includes(c)) {
+        items = items.filter(
+          (i) => i.change === true || String(i.change || "").toLowerCase() === "changed"
+        );
+      } else if (["false", "no", "0", "none", "unchanged"].includes(c)) {
+        items = items.filter(
+          (i) =>
+            i.change === false ||
+            String(i.change || "").toLowerCase() === "unchanged" ||
+            i.change === null
+        );
+      }
+    }
+
+    if (params.search) {
+      const q = params.search.toLowerCase();
+      items = items.filter((i) =>
+        [i.capture_id, i.round_id, i.viewpoint_id, i.stage_seen, i.reason, i.status]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(q))
+      );
+    }
+
+    if (params.sort === "asc") {
+      items.reverse();
+    }
+
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / params.limit));
+    const offset = (params.page - 1) * params.limit;
+
+    res.json({
+      run_id: data.run_id,
+      latest_run_id: data.latest_run_id,
+      items: items.slice(offset, offset + params.limit),
+      pagination: {
+        page: params.page,
+        limit: params.limit,
+        total,
+        totalPages
+      },
+      summary: data.counters,
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// SINGLE INSPECTION BY CAPTURE ID (AWS DynamoDB GetItem)
+// SINGLE INSPECTION BY CAPTURE ID
 router.get(
   "/inspections/:captureId",
   asyncHandler(async (req, res) => {
@@ -355,7 +407,15 @@ router.get(
     );
     if (!captureId) return;
 
-    const item = await getInspectionByCaptureId(captureId);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+    const item = data.inspections.find((i) => i.capture_id === captureId);
+
     if (!item) {
       return res.status(404).json({ message: "Inspection not found" });
     }
@@ -364,199 +424,201 @@ router.get(
   })
 );
 
-// VIEWPOINTS FROM SITE STATE (AWS DynamoDB)
+// VIEWPOINTS
 router.get(
   "/viewpoints",
   asyncHandler(async (req, res) => {
-    const data = await getViewpoints();
-    res.json(data);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+
+    res.json({
+      run_id: data.run_id,
+      items: data.viewpoints,
+      total: data.viewpoints.length,
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// ROUNDS FROM SITE STATE (AWS DynamoDB)
+// ROUNDS
 router.get(
   "/rounds",
   asyncHandler(async (req, res) => {
-    const data = await getRounds();
-    res.json(data);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+
+    res.json({
+      run_id: data.run_id,
+      items: data.rounds,
+      total: data.rounds.length,
+      latestRound: data.rounds[data.rounds.length - 1]?.round_id || null,
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// ALERTS & NOTIFICATION DELIVERY STATUS (AWS DynamoDB)
+// ALERTS & NOTIFICATION DELIVERY STATUS
 router.get(
   "/alerts",
   asyncHandler(async (req, res) => {
     const params = parseOrBadRequest(alertsQuerySchema, req.query, res);
     if (!params) return;
 
-    const data = await getAlerts({
-      type: params.type,
-      status: params.status,
-      phone_status: params.phone_status,
-      round: params.round || params.round_id,
-      viewpoint: params.viewpoint || params.viewpoint_id,
-      page: params.page,
-      limit: params.limit
-    });
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+    let items = [...data.alerts];
 
-    res.json(data);
+    if (params.type) {
+      const t = params.type.toLowerCase();
+      items = items.filter((a) => String(a.type || "").toLowerCase() === t);
+    }
+
+    if (params.phone_status) {
+      const ps = params.phone_status.toLowerCase();
+      items = items.filter(
+        (a) => String(a.phone_status || "").toLowerCase() === ps
+      );
+    }
+
+    if (params.status) {
+      const s = params.status.toLowerCase();
+      if (s === "active" || s === "open") {
+        items = items.filter((a) => a.is_active);
+      } else {
+        items = items.filter((a) => String(a.status || "").toLowerCase() === s);
+      }
+    }
+
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / params.limit));
+    const offset = (params.page - 1) * params.limit;
+
+    const byType = {};
+    const byPhoneStatus = {};
+    for (const a of data.alerts) {
+      byType[a.type] = (byType[a.type] || 0) + 1;
+      byPhoneStatus[a.phone_status] = (byPhoneStatus[a.phone_status] || 0) + 1;
+    }
+
+    res.json({
+      run_id: data.run_id,
+      items: items.slice(offset, offset + params.limit),
+      pagination: {
+        page: params.page,
+        limit: params.limit,
+        total,
+        totalPages
+      },
+      summary: {
+        total: data.alerts.length,
+        active: data.alerts.length,
+        resolved: 0,
+        byType,
+        byPhoneStatus
+      },
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// LIDAR MONITORING TELEMETRY (AWS DynamoDB)
+// LIDAR MONITORING TELEMETRY
 router.get(
   "/lidar",
   asyncHandler(async (req, res) => {
     const params = parseOrBadRequest(lidarQuerySchema, req.query, res);
     if (!params) return;
 
-    const data = await getLidarTelemetry({
-      round: params.round || params.round_id,
-      viewpoint: params.viewpoint || params.viewpoint_id,
-      page: params.page,
-      limit: params.limit
-    });
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+    let items = [...data.lidar.items];
 
-    res.json(data);
+    if (params.round) {
+      const r = params.round.toLowerCase();
+      items = items.filter((i) => String(i.round_id || "").toLowerCase() === r);
+    }
+    if (params.viewpoint) {
+      const v = params.viewpoint.toLowerCase();
+      items = items.filter((i) => String(i.viewpoint_id || "").toLowerCase() === v);
+    }
+
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / params.limit));
+    const offset = (params.page - 1) * params.limit;
+
+    res.json({
+      run_id: data.run_id,
+      summary: data.lidar.summary,
+      latestByViewpoint: data.lidar.latestByViewpoint,
+      items: items.slice(offset, offset + params.limit),
+      pagination: {
+        page: params.page,
+        limit: params.limit,
+        total,
+        totalPages
+      },
+      fetchedAt: data.fetchedAt
+    });
   })
 );
 
-// COMPATIBLE DASHBOARD SUMMARY ENDPOINT (AWS DynamoDB-backed)
+// COMPATIBLE DASHBOARD SUMMARY ENDPOINT
 router.get(
   "/dashboard",
   asyncHandler(async (req, res) => {
-    const [overview, roundsData, inspectionsData, localReports] =
-      await Promise.all([
-        getSiteOverview(),
-        getRounds(),
-        getInspections({ limit: 100, page: 1 }),
-        listItems(table.reports)
-      ]);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
 
-    const awsReports = buildAwsReports(roundsData, overview, inspectionsData);
-    const allReports = [...localReports, ...awsReports];
+    const data = await fetchAwsInsights(
+      params.run_id,
+      createRequestAbortSignal(req)
+    );
+    const localReports = await listItems(table.reports);
+    const allReports = [...localReports, ...data.reports];
 
     res.json({
-      sitesCount: overview.site ? 1 : 0,
-      alertsCount: overview.counters.activeAlerts,
+      run_id: data.run_id,
+      latest_run_id: data.latest_run_id,
+      sitesCount: 1,
+      alertsCount: data.counters.activeAlerts,
       reportsCount: allReports.length,
-      siteProgress: overview.progress.actualPct,
-      recentAlerts: overview.recentAlerts,
+      siteProgress: data.progressSummary.actualPct,
+      recentAlerts: data.alerts.slice(0, 5),
       recentReports: allReports.slice(0, 5),
-      overview
+      overview: data
     });
   })
 );
 
-// SITES (Preserved)
-router.get(
-  "/sites",
-  asyncHandler(async (req, res) => {
-    const overview = await getSiteOverview();
-    const localSites = await listItems(table.sites);
-    const items = overview.site ? [overview.site, ...localSites] : localSites;
-    res.json({ items });
-  })
-);
-
-router.post(
-  "/sites",
-  projectManagerOnly,
-  asyncHandler(async (req, res) => {
-    const item = {
-      id: newId(),
-      name: req.body.name,
-      location: req.body.location || "",
-      status: "active",
-      progressPercentage: Number(req.body.progressPercentage || 0),
-      createdAt: now(),
-      updatedAt: now()
-    };
-
-    if (!item.name) {
-      return res.status(400).json({
-        message: "Site name required"
-      });
-    }
-
-    await putItem(table.sites, item);
-    res.status(201).json({ item });
-  })
-);
-
-router.get(
-  "/sites/:id",
-  asyncHandler(async (req, res) => {
-    const item = await getItem(table.sites, req.params.id);
-
-    if (!item) {
-      return res.status(404).json({ message: "Site not found" });
-    }
-
-    res.json({ item });
-  })
-);
-
-router.patch(
-  "/sites/:id",
-  projectManagerOnly,
-  asyncHandler(async (req, res) => {
-    const item = await patchItem(table.sites, req.params.id, {
-      ...req.body,
-      updatedAt: now()
-    });
-
-    if (!item) {
-      return res.status(404).json({ message: "Site not found" });
-    }
-
-    res.json({ item });
-  })
-);
-
-// VIEWPOINT MUTATIONS (Preserved for local session annotations without modifying DynamoDB)
-router.post(
-  "/viewpoints",
-  projectManagerOnly,
-  asyncHandler(async (req, res) => {
-    const item = {
-      id: newId(),
-      siteId: req.body.siteId || "site",
-      name: req.body.name,
-      instructions: req.body.instructions || "",
-      position: req.body.position || null,
-      status: "pending",
-      createdAt: now(),
-      updatedAt: now()
-    };
-
-    if (!item.name) {
-      return res.status(400).json({
-        message: "Viewpoint name required"
-      });
-    }
-
-    await putItem(table.viewpoints, item);
-    res.status(201).json({ item });
-  })
-);
-
-// REPORTS (Derived from AWS DynamoDB rounds, inspections, site state + local exports)
+// REPORTS
 router.get(
   "/reports",
   asyncHandler(async (req, res) => {
-    const [overview, roundsData, inspectionsData, localReports] =
-      await Promise.all([
-        getSiteOverview(),
-        getRounds(),
-        getInspections({ limit: 100, page: 1 }),
-        listItems(table.reports)
-      ]);
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
 
-    const awsReports = buildAwsReports(roundsData, overview, inspectionsData);
+    const [data, localReports] = await Promise.all([
+      fetchAwsInsights(params.run_id, createRequestAbortSignal(req)),
+      listItems(table.reports)
+    ]);
+
     res.json({
-      items: [...localReports, ...awsReports],
-      fetchedAt: new Date().toISOString()
+      run_id: data.run_id,
+      items: [...localReports, ...data.reports],
+      fetchedAt: data.fetchedAt
     });
   })
 );
@@ -584,54 +646,47 @@ router.get(
   "/reports/:id/pdf",
   asyncHandler(async (req, res) => {
     const reportId = String(req.params.id || "").trim();
+    const params = parseOrBadRequest(insightsQuerySchema, req.query, res);
+    if (!params) return;
+
     const localReport = await getItem(table.reports, reportId);
-
     let reportData = localReport;
-    if (!reportData && reportId === "site-summary") {
-      const [overview, inspectionsData] = await Promise.all([
-        getSiteOverview(),
-        getInspections({ limit: 50, page: 1 })
-      ]);
 
-      if (overview.site) {
-        const siteName =
-          overview.site.site_name || overview.site.name || "QuadGuard Site";
-        reportData = {
-          id: reportId,
-          title: `${siteName} — Live AWS Site Summary Report`,
-          siteId: siteName,
-          createdAt: overview.site.updated_at || overview.fetchedAt,
-          summary: `Unique inspections: ${overview.counters.totalUniqueInspections}, Duplicates: ${overview.counters.duplicates}, Active alerts: ${overview.counters.activeAlerts}. Overall progress: ${overview.progress.actualPct}% actual vs ${overview.progress.plannedPct}% planned.`,
-          inspections: inspectionsData.items
-        };
-      }
-    } else if (!reportData && reportId.startsWith("round-")) {
-      const roundId = reportId.replace(/^round-/, "");
-      const [overview, roundsData, inspectionsData] = await Promise.all([
-        getSiteOverview(),
-        getRounds(),
-        getInspections({ round: roundId, limit: 50, page: 1 })
-      ]);
+    if (!reportData) {
+      const data = await fetchAwsInsights(
+        params.run_id,
+        createRequestAbortSignal(req)
+      );
 
-      const round = (roundsData.items || []).find((r) => r.round_id === roundId);
-      if (round || inspectionsData.items.length > 0) {
-        const siteName =
-          overview.site?.site_name || overview.site?.name || "QuadGuard Site";
+      if (reportId === "run-summary") {
         reportData = {
-          id: reportId,
-          title: `Round ${String(roundId).toUpperCase()} Construction Inspection Report`,
-          siteId: siteName,
-          createdAt: round?.date || overview.site?.updated_at || overview.fetchedAt,
-          summary: `Inspections in round: ${inspectionsData.pagination.total}. Overall progress: ${overview.progress.actualPct}% actual vs ${overview.progress.plannedPct}% planned.`,
-          inspections: inspectionsData.items
+          id: `${reportId}-${data.run_id || "live"}`,
+          title: `Simulation ${data.run_id || "Live"} — Full Summary Report`,
+          siteId: data.run_id || "QuadGuard",
+          createdAt: data.fetchedAt,
+          summary: `Total: ${data.count}, Processed: ${data.counters.processedInspections}, Baseline: ${data.counters.baselineInspections}, Rejected: ${data.counters.rejectedInspections}, Not Inspected: ${data.counters.skippedInspections}, Duplicates: ${data.counters.duplicates}. Overall progress: ${data.progressSummary.actualPct}% actual vs ${data.progressSummary.plannedPct}% planned.`,
+          inspections: data.inspections
         };
+      } else if (reportId.startsWith("round-")) {
+        const roundId = reportId.replace(/^round-/, "");
+        const roundInspections = data.inspections.filter(
+          (i) => i.round_id === roundId
+        );
+        if (roundInspections.length > 0) {
+          reportData = {
+            id: reportId,
+            title: `Round ${String(roundId).toUpperCase()} Report (${data.run_id || ""})`,
+            siteId: data.run_id || "QuadGuard",
+            createdAt: roundInspections[0]?.timestamp || data.fetchedAt,
+            summary: `Inspections in round: ${roundInspections.length}. Overall progress: ${data.progressSummary.actualPct}% actual vs ${data.progressSummary.plannedPct}% planned.`,
+            inspections: roundInspections
+          };
+        }
       }
     }
 
     if (!reportData) {
-      return res.status(404).json({
-        message: "Report not found"
-      });
+      return res.status(404).json({ message: "Report not found" });
     }
 
     res.setHeader("Content-Type", "application/pdf");
@@ -646,7 +701,7 @@ router.get(
     doc.fontSize(20).text("QuadGuard - Site Inspection Report");
     doc.moveDown();
     doc.fontSize(12).text(`Title: ${reportData.title}`);
-    doc.text(`Site: ${reportData.siteId}`);
+    doc.text(`Simulation Run: ${reportData.siteId}`);
     doc.text(`Generated: ${reportData.createdAt || now()}`);
     doc.moveDown();
     doc.text(reportData.summary || "No summary provided.");
@@ -656,7 +711,7 @@ router.get(
       doc.fontSize(14).text("Inspections");
       doc.moveDown(0.5);
       doc.fontSize(10);
-      for (const insp of reportData.inspections.slice(0, 25)) {
+      for (const insp of reportData.inspections.slice(0, 30)) {
         doc.text(
           `${insp.capture_id} | ${insp.viewpoint_id || "-"} | ${insp.status} | Stage: ${insp.stage_seen || "-"} | Confidence: ${insp.confidence ?? "-"}`
         );

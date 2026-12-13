@@ -11,86 +11,87 @@ import {
   RefreshCw,
   Activity,
   Camera,
-  Package,
-  Boxes,
   MapPin,
   CalendarDays,
-  ClipboardList,
 } from "lucide-react";
+import { useSimulation } from "../context/simulationStore";
+import { formatTimestamp } from "../utils/format";
+import {
+  ConnectionErrorBanner,
+  SyncStatusBadge,
+} from "../components/CloudTelemetrySections";
 
 const Dashboard = () => {
-  const tasks = [
-    {
-      title: "Capture Site Entrance View",
-      description: "Take reference photos from the entrance viewpoint",
-      location: "Site Entrance",
-      icon: Camera,
-    },
-    {
-      title: "Capture Building Front View",
-      description: "Record current construction progress",
-      location: "Building Front",
-      icon: Camera,
-    },
-    {
-      title: "Inspect Cement Bag Quantity",
-      description: "Estimate the remaining cement bags",
-      location: "Material Storage Area",
-      icon: Package,
-    },
-    {
-      title: "Inspect Brick Stock",
-      description: "Estimate the remaining brick quantity",
-      location: "Brick Storage Area",
-      icon: Boxes,
-    },
-  ];
-
-  const reports = [
-    {
-      title: "Daily Site Inspection Report",
-      date: "Nov 27, 2026",
-      type: "Progress Report",
-    },
-    {
-      title: "Material Inspection Report",
-      date: "Nov 24, 2026",
-      type: "Material Report",
-    },
-    {
-      title: "Construction Monitoring Report",
-      date: "Nov 20, 2026",
-      type: "Monitoring Report",
-    },
-  ];
-
+  const {
+    selectedRunOption,
+    setSelectedRunOption,
+    data,
+    isRefreshing,
+    error,
+    isStale,
+    lastUpdated,
+    refresh,
+  } = useSimulation();
+  const progress = Math.min(
+    100,
+    Math.max(0, Number(data?.progressSummary?.actualPct || 0))
+  );
+  const alertsCount = Number(data?.counters?.activeAlerts ?? data?.alerts?.length ?? 0);
+  const reportHistory = data?.reports || [];
+  const reports = reportHistory.slice(0, 3).map((report) => ({
+    ...report,
+    date: formatTimestamp(report.createdAt),
+    type: report.roundId ? `Round ${report.roundId}` : "AWS summary",
+  }));
+  const tasks = (data?.viewpoints || []).slice(0, 4).map((viewpoint) => ({
+    title: viewpoint.name || viewpoint.viewpoint_id,
+    description: `Latest verified stage: ${viewpoint.highest_verified_stage || "Not recorded"}`,
+    location: viewpoint.viewpoint_id,
+    icon: Camera,
+  }));
   const statusItems = [
     {
-      title: "Robot Connection",
-      description: "Connected",
-      icon: Activity,
-    },
-    {
-      title: "Cloud Processing",
-      description: "Operational",
+      title: "AWS Insights",
+      description: error ? "Unavailable" : data ? "Connected" : "Waiting for data",
       icon: Cloud,
+      active: Boolean(data) && !error,
     },
     {
       title: "Data Sync",
-      description: "Synchronized",
+      description: isRefreshing
+        ? "Updating"
+        : lastUpdated
+          ? `Synced ${formatTimestamp(lastUpdated)}`
+          : "Waiting for first sync",
       icon: RefreshCw,
+      active: Boolean(lastUpdated) && !error,
     },
     {
-      title: "Site Monitoring",
-      description: "Active",
-      icon: CheckCircle2,
+      title: "Latest Simulation",
+      description: data?.run_id || "No simulation available",
+      icon: Activity,
+      active: Boolean(data?.run_id) && !error,
+    },
+    {
+      title: "Site Alerts",
+      description: !data
+        ? "Waiting for data"
+        : alertsCount > 0
+          ? `${alertsCount} active`
+          : "No active alerts",
+      icon: alertsCount > 0 ? AlertTriangle : CheckCircle2,
+      active: Boolean(data) && alertsCount === 0 && !error,
     },
   ];
-
-  const progress = 46;
   const circumference = 2 * Math.PI * 48;
   const strokeDashoffset =
     circumference - (progress / 100) * circumference;
+  const progressStatus =
+    progress >= 100
+      ? "Completed"
+      : progress > 0
+        ? "In Progress"
+        : "Awaiting Inspections";
 
   return (
     <div className="w-full min-h-screen bg-[#f7f9fc] p-4 sm:p-6 lg:p-8">
@@ -106,11 +107,26 @@ const Dashboard = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600 shadow-sm">
-          <CalendarDays size={17} className="text-blue-600" />
-          December 08, 2026
-        </div>
+        <SyncStatusBadge
+          selectedRunOption={selectedRunOption}
+          onSelectRun={setSelectedRunOption}
+          simulations={data?.simulations || []}
+          runs={data?.runs || []}
+          activeRunId={data?.run_id}
+          latestRunId={data?.latest_run_id}
+          lastUpdated={lastUpdated}
+          error={error}
+          isStale={isStale}
+          isRefreshing={isRefreshing}
+          onRefresh={refresh}
+        />
       </div>
+
+      <ConnectionErrorBanner
+        error={error}
+        isStale={isStale}
+        onRetry={refresh}
+      />
 
       {/* KPI Cards */}
       <div className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -126,7 +142,7 @@ const Dashboard = () => {
                 Site Progress
               </p>
               <h2 className="mt-3 text-3xl font-bold text-slate-800">
-                46%
+                {progress}%
               </h2>
               <p className="mt-2 text-xs text-slate-500">
                 Overall construction progress
@@ -142,7 +158,7 @@ const Dashboard = () => {
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
               <div
                 className="h-full rounded-full bg-blue-600"
-                style={{ width: "46%" }}
+                style={{ width: `${progress}%` }}
               />
             </div>
             <ArrowUpRight
@@ -163,7 +179,7 @@ const Dashboard = () => {
                 Reports Generated
               </p>
               <h2 className="mt-3 text-3xl font-bold text-slate-800">
-                24
+                {reportHistory.length}
               </h2>
               <p className="mt-2 text-xs text-slate-500">
                 Total reports generated
@@ -197,7 +213,7 @@ const Dashboard = () => {
                 Alerts
               </p>
               <h2 className="mt-3 text-3xl font-bold text-slate-800">
-                03
+                {alertsCount}
               </h2>
               <p className="mt-2 text-xs text-slate-500">
                 Active site alerts
@@ -271,7 +287,7 @@ const Dashboard = () => {
 
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="text-3xl font-bold text-slate-800">
-                  46%
+                  {progress}%
                 </span>
                 <span className="mt-1 text-xs text-slate-500">
                   Completed
@@ -280,7 +296,7 @@ const Dashboard = () => {
             </div>
 
             <span className="mt-4 rounded-full bg-blue-50 px-4 py-1.5 text-xs font-semibold text-blue-700">
-              In Progress
+              {progressStatus}
             </span>
           </div>
 
@@ -290,7 +306,7 @@ const Dashboard = () => {
                 Completed
               </p>
               <p className="mt-1 text-xl font-bold text-slate-800">
-                46%
+                {progress}%
               </p>
             </div>
 
@@ -299,7 +315,7 @@ const Dashboard = () => {
                 Remaining
               </p>
               <p className="mt-1 text-xl font-bold text-slate-800">
-                54%
+                {100 - progress}%
               </p>
             </div>
           </div>
@@ -318,16 +334,18 @@ const Dashboard = () => {
           <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-lg font-bold text-slate-800">
-                Daily Tasks
+                Inspection Viewpoints
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Today's scheduled robot inspection activities
+                AWS-tracked site viewpoints
               </p>
             </div>
 
             <div className="flex w-fit items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
               <CalendarDays size={15} className="text-blue-600" />
-              Dec 08, 2026
+              {lastUpdated
+                ? `Synced ${formatTimestamp(lastUpdated)}`
+                : "Waiting for AWS data"}
             </div>
           </div>
 
@@ -361,11 +379,15 @@ const Dashboard = () => {
                 </div>
               );
             })}
+            {tasks.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                No inspection viewpoints are available for this simulation.
+              </p>
+            )}
           </div>
 
-          <div className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-400">
-            <ClipboardList size={14} />
-            Daily inspection plan – Illustrative sample data
+          <div className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-400">
+            Viewpoints are refreshed with the latest AWS simulation data.
           </div>
         </div>
       </div>
@@ -419,6 +441,11 @@ const Dashboard = () => {
                 </span>
               </div>
             ))}
+            {reports.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                No reports are available for this simulation.
+              </p>
+            )}
           </div>
         </div>
 
@@ -442,7 +469,13 @@ const Dashboard = () => {
                   key={index}
                   className="flex items-center gap-3 rounded-xl border border-slate-100 p-4"
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600">
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
+                      item.active
+                        ? "bg-green-50 text-green-600"
+                        : "bg-amber-50 text-amber-600"
+                    }`}
+                  >
                     <Icon size={19} />
                   </div>
 
@@ -451,8 +484,16 @@ const Dashboard = () => {
                       {item.title}
                     </h3>
 
-                    <p className="mt-1 flex items-center gap-1.5 text-xs text-green-600">
-                      <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+                    <p
+                      className={`mt-1 flex items-center gap-1.5 text-xs ${
+                        item.active ? "text-green-600" : "text-amber-600"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          item.active ? "bg-green-500" : "bg-amber-500"
+                        }`}
+                      />
                       {item.description}
                     </p>
                   </div>
@@ -462,7 +503,7 @@ const Dashboard = () => {
           </div>
 
           <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-400">
-            System information – Illustrative sample data
+            Latest AWS data is checked every 5 seconds.
           </p>
         </div>
       </div>

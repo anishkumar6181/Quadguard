@@ -51,6 +51,10 @@ export const quadguardApi = {
     api
       .get("/insights", {
         params: { run_id: runId || "latest", scope: "simulation" },
+        headers: {
+          "Cache-Control": "no-cache, no-store, max-age=0",
+          Pragma: "no-cache",
+        },
         signal,
       })
       .then((r) => r.data),

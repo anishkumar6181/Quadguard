@@ -4,6 +4,11 @@ Base URL: `http://localhost:5000/api`
 
 All endpoints except `GET /health` and `POST /auth/login` require `Authorization: Bearer <JWT>`.
 
+The Node API proxies the live AWS Insights API at
+`https://djhq8qkl1j.execute-api.ap-southeast-2.amazonaws.com/insights`.
+Set `AWS_API_BASE_URL` to that URL (or its base host) in the backend deployment
+environment to override the built-in endpoint.
+
 Roles:
 - `admin`: read-only access to operational records; can manage users.
 - `projectmanager`: can create/update operational records and settings.

@@ -7,7 +7,6 @@ import {
   ArrowRight,
   Camera,
   MapPin,
-  ClipboardList,
 } from "lucide-react";
 
 import { useSimulation } from "../context/simulationStore";
@@ -16,8 +15,6 @@ import {
   AiInspectionResultsCard,
   AlertsOverviewCard,
   ConnectionErrorBanner,
-  InspectionHistorySection,
-  InspectionMetricsBar,
   LidarMonitoringCard,
   SyncStatusBadge,
 } from "../components/CloudTelemetrySections";
@@ -67,7 +64,6 @@ const ProjectManagerDashboard = () => {
   }
 
   const progressSummary = data?.progressSummary || {};
-  const activities = data?.activities || [];
   const counters = data?.counters || {};
   const viewpoints = data?.viewpoints || [];
   const reports = data?.reports || [];
@@ -82,9 +78,6 @@ const ProjectManagerDashboard = () => {
   const alertsCount = Number(counters?.activeAlerts || 0);
   const totalRecords = Number(data?.count ?? counters?.totalRecords ?? 0);
 
-  const circumference = 2 * Math.PI * 48;
-  const offset = circumference - (progress / 100) * circumference;
-
   return (
     <div className="min-h-screen w-full space-y-6 bg-[#f7f9fc] p-4 sm:p-6 lg:p-8">
       {/* HEADER */}
@@ -95,7 +88,7 @@ const ProjectManagerDashboard = () => {
           </h1>
 
           <p className="mt-1 text-sm text-slate-500">
-            Monitor construction progress, AI inspections, LiDAR and AWS alerts
+            Monitor progress, inspections, LiDAR, viewpoints and alerts
           </p>
         </div>
 
@@ -104,8 +97,6 @@ const ProjectManagerDashboard = () => {
           onSelectRun={setSelectedRunOption}
           simulations={data?.simulations || []}
           runs={data?.runs || []}
-          simulationId={data?.simulation_id}
-          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
@@ -233,130 +224,10 @@ const ProjectManagerDashboard = () => {
         </Link>
       </div>
 
-      {/* INSPECTION METRICS */}
-      <InspectionMetricsBar counters={counters} totalCount={data?.count} />
-
       {/* MAIN CONTENT */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
-        {/* CONSTRUCTION PROGRESS */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">
-                Construction Progress
-              </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Actual vs planned project completion
-              </p>
-            </div>
-
-            <div className="rounded-lg bg-blue-50 p-2 text-blue-600">
-              <TrendingUp size={20} />
-            </div>
-          </div>
-
-          <div className="my-6 flex flex-col items-center">
-            <div className="relative h-40 w-40">
-              <svg className="h-full w-full -rotate-90" viewBox="0 0 110 110">
-                <circle
-                  cx="55"
-                  cy="55"
-                  r="48"
-                  fill="none"
-                  stroke="#e8eef5"
-                  strokeWidth="9"
-                />
-
-                <circle
-                  cx="55"
-                  cy="55"
-                  r="48"
-                  fill="none"
-                  stroke="#2563eb"
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={offset}
-                />
-              </svg>
-
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-bold text-slate-800">
-                  {progress}%
-                </span>
-
-                <span className="mt-1 text-xs text-slate-500">Actual</span>
-              </div>
-            </div>
-
-            <span className="mt-4 rounded-full bg-blue-50 px-4 py-1.5 text-xs font-semibold text-blue-700">
-              {progress >= 100
-                ? "Completed"
-                : progress > 0
-                  ? "In Progress"
-                  : "Awaiting Inspections"}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 border-t border-slate-100 pt-5">
-            <div>
-              <p className="text-xs text-slate-500">Actual</p>
-              <p className="mt-1 text-lg font-bold text-slate-800">
-                {progress}%
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-slate-500">Planned</p>
-              <p className="mt-1 text-lg font-bold text-slate-800">
-                {plannedPct}%
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-slate-500">Variance</p>
-              <p
-                className={`mt-1 text-lg font-bold ${
-                  variance < 0 ? "text-amber-600" : "text-green-600"
-                }`}
-              >
-                {variance >= 0 ? `+${variance}%` : `${variance}%`}
-              </p>
-            </div>
-          </div>
-
-          {activities.length > 0 && (
-            <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
-              {activities.map((task) => (
-                <div
-                  key={task.task_id}
-                  className="flex items-center justify-between text-xs"
-                >
-                  <span className="font-medium text-slate-600">
-                    {task.name}
-                  </span>
-                  <span className="font-semibold text-slate-800">
-                    {task.actual_pct}% / {task.planned_pct}% (
-                    {task.variance >= 0 ? `+${task.variance}` : task.variance}{" "}
-                    pp)
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <Link
-            to="/site-progress"
-            className="mt-6 flex items-center justify-center gap-2 rounded-xl border border-blue-200 py-3 text-sm font-semibold text-blue-600 transition hover:bg-blue-50"
-          >
-            View Progress Details
-            <ArrowRight size={16} />
-          </Link>
-        </div>
-
+      <div className="grid grid-cols-1 gap-6">
         {/* VIEWPOINT MONITORING */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm xl:col-span-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="mb-6 flex items-center justify-between">
             <div>
               <h2 className="text-lg font-bold text-slate-800">
@@ -379,7 +250,7 @@ const ProjectManagerDashboard = () => {
 
           <div className="space-y-3">
             {viewpoints.length > 0 ? (
-              viewpoints.slice(0, 6).map((vp) => (
+              viewpoints.slice(0, 4).map((vp) => (
                 <div
                   key={vp.viewpoint_id}
                   className="flex items-start gap-4 rounded-xl border border-slate-100 p-4 transition hover:border-blue-100 hover:bg-blue-50/30"
@@ -430,14 +301,10 @@ const ProjectManagerDashboard = () => {
             )}
           </div>
 
-          <div className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-400">
-            <ClipboardList size={14} />
-            Live simulation telemetry retrieved via QuadGuard API proxy
-          </div>
         </div>
       </div>
 
-      {/* AI INSPECTION RESULTS & LIDAR MONITORING */}
+      {/* INSPECTIONS AND SENSOR HEALTH */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <AiInspectionResultsCard inspections={data?.inspections || []} />
         <LidarMonitoringCard lidar={data?.lidar} />
@@ -483,7 +350,7 @@ const ProjectManagerDashboard = () => {
 
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate text-sm font-semibold text-slate-800">
-                      {report.title || "Site Inspection Report"}
+                      {report.title || "AWS report without a title"}
                     </h3>
 
                     <p className="mt-1 text-xs text-slate-500">
@@ -507,14 +374,6 @@ const ProjectManagerDashboard = () => {
           </div>
         </div>
       </div>
-
-      {/* INSPECTION HISTORY */}
-      <InspectionHistorySection
-        inspections={data?.inspections || []}
-        totalCount={data?.count}
-        rounds={data?.rounds || []}
-        viewpoints={viewpoints}
-      />
     </div>
   );
 };

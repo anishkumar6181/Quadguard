@@ -27,8 +27,6 @@ export function SyncStatusBadge({
   onSelectRun,
   simulations = [],
   runs = [],
-  simulationId,
-  batchCount,
   activeRunId,
   latestRunId,
   lastUpdated,
@@ -42,7 +40,6 @@ export function SyncStatusBadge({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {/* Simulation Selector Dropdown (populated from simulations array) */}
       {onSelectRun && (
         <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-sm">
           <History size={14} className="shrink-0 text-blue-600" />
@@ -52,7 +49,7 @@ export function SyncStatusBadge({
             onChange={(e) => onSelectRun(e.target.value)}
             className="max-w-[260px] bg-transparent font-semibold text-slate-700 outline-none"
           >
-            <option value="latest">Latest — Auto Refresh</option>
+            <option value="latest">Latest data · auto-refresh</option>
             {dropdownItems.map((item) => (
               <option
                 key={item.simulation_id || item.run_id}
@@ -65,19 +62,6 @@ export function SyncStatusBadge({
         </div>
       )}
 
-      {/* Simulation ID & Batch Count Pill */}
-      {(simulationId || activeRunId) && (
-        <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 shadow-sm">
-          {simulationId || activeRunId}
-          {typeof batchCount === "number" && (
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-600">
-              {batchCount} {batchCount === 1 ? "batch" : "batches"}
-            </span>
-          )}
-        </span>
-      )}
-
-      {/* Connection Status Pill */}
       {error ? (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
           <WifiOff size={14} />
@@ -88,22 +72,23 @@ export function SyncStatusBadge({
           <span className="h-2 w-2 rounded-full bg-green-500" />
           {selectedRunOption === "latest" &&
           (!latestRunId || latestRunId === activeRunId)
-            ? "Live"
+            ? "Live · updates every 5 seconds"
             : "Connected"}
         </span>
       )}
 
-      {/* Last Successful Refresh Time */}
       <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-500 shadow-sm">
         <Clock size={13} className="text-slate-400" />
-        {lastUpdated
-          ? `Synced ${lastUpdated.toLocaleTimeString("en-IN", {
-              timeZone: "Asia/Kolkata",
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            })}`
-          : "Syncing..."}
+        {isRefreshing
+          ? "Updating AWS data…"
+          : lastUpdated
+            ? `Last synced ${lastUpdated.toLocaleTimeString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              })} IST`
+            : "Waiting for first sync…"}
       </span>
 
       {onRefresh && (
@@ -119,7 +104,7 @@ export function SyncStatusBadge({
               isRefreshing ? "animate-spin text-blue-600" : "text-slate-500"
             }
           />
-          Refresh
+          Refresh now
         </button>
       )}
     </div>
@@ -258,7 +243,7 @@ export function AiInspectionResultsCard({ inspections = [] }) {
         </div>
       ) : (
         <div className="space-y-3">
-          {aiItems.slice(0, 5).map((item) => {
+          {aiItems.slice(0, 3).map((item) => {
             const explicitInvalid = item.nova_valid === false;
             return (
               <div
@@ -335,6 +320,11 @@ export function AiInspectionResultsCard({ inspections = [] }) {
                 {item.reason && (
                   <p className="mt-2 text-xs leading-5 text-slate-600">
                     {item.reason}
+                  </p>
+                )}
+                {item.processed_at && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Cloud processed: {formatTimestamp(item.processed_at)}
                   </p>
                 )}
               </div>
@@ -746,7 +736,7 @@ export function InspectionHistorySection({
               <th className="px-5 py-3.5">Round / VP</th>
               <th className="px-5 py-3.5">Stage</th>
               <th className="px-5 py-3.5">Outcome</th>
-              <th className="px-5 py-3.5">Timestamp</th>
+              <th className="px-5 py-3.5">Capture / processed (IST)</th>
               <th className="px-5 py-3.5 text-right">Details</th>
             </tr>
           </thead>
@@ -793,7 +783,10 @@ export function InspectionHistorySection({
                     </span>
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-500">
-                    {formatTimestamp(item.timestamp)}
+                    <div>Captured: {formatTimestamp(item.timestamp)}</div>
+                    <div>
+                      Processed: {formatTimestamp(item.processed_at)}
+                    </div>
                   </td>
                   <td className="px-5 py-4 text-right">
                     <button

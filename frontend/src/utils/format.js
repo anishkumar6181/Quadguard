@@ -24,7 +24,7 @@ export function formatTimestamp(value) {
   if (!value) return "Unavailable";
   const parsed = parseUtcOrIsoDate(value);
   if (!parsed) return String(value);
-  return parsed.toLocaleString("en-IN", {
+  return `${parsed.toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
     month: "short",
@@ -33,7 +33,7 @@ export function formatTimestamp(value) {
     minute: "2-digit",
     second: "2-digit",
     hour12: true,
-  });
+  })} IST`;
 }
 
 /**
@@ -92,7 +92,7 @@ export function formatSimulationOptionLabel(sim) {
     typeof sim.batch_count === "number" && sim.batch_count > 0
       ? ` (${sim.batch_count} ${sim.batch_count === 1 ? "batch" : "batches"})`
       : "";
-  const ms = Number(sim.first_seen_ms || sim.last_seen_ms || 0);
+  const ms = Number(sim.last_seen_ms || sim.first_seen_ms || 0);
   if (!Number.isFinite(ms) || ms <= 0) {
     return `${labelId}${batchPart} (Historical)`;
   }
@@ -107,5 +107,5 @@ export function formatSimulationOptionLabel(sim) {
     hour: "2-digit",
     minute: "2-digit",
   });
-  return `${labelId}${batchPart} · ${timeStr}`;
+  return `${labelId}${batchPart} · ${timeStr} IST`;
 }

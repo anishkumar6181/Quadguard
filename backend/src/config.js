@@ -3,6 +3,13 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const jwtSecret = process.env.JWT_SECRET;
+const awsApiBaseUrl = String(
+  process.env.AWS_API_BASE_URL ||
+    "https://djhq8qkl1j.execute-api.ap-southeast-2.amazonaws.com"
+)
+  .trim()
+  .replace(/\/+$/, "")
+  .replace(/\/insights$/i, "");
 
 if (!jwtSecret) {
   throw new Error("Missing JWT_SECRET in .env file");
@@ -32,9 +39,7 @@ export const config = {
 
   awsRegion: process.env.AWS_REGION || "ap-southeast-2",
 
-  awsApiBaseUrl: String(process.env.AWS_API_BASE_URL || "")
-    .trim()
-    .replace(/\/+$/, ""),
+  awsApiBaseUrl,
 
   awsTimeoutMs: Math.max(1000, Number(process.env.AWS_TIMEOUT_MS || 8000)),
 

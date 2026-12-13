@@ -124,6 +124,7 @@ function normalizeInspectionItem(item, index = 0) {
     round_id: item.round_id || null,
     viewpoint_id: item.viewpoint_id || null,
     timestamp: item.timestamp || null,
+    processed_at: item.processed_at || null,
     status: statusRaw,
     inspection_status: statusRaw,
     normalized_status: statusNorm,
@@ -249,8 +250,9 @@ function buildRoundsFromInspections(inspections, alerts) {
       entry.counters.not_inspected += 1;
     }
 
-    if (insp.timestamp) {
-      entry.date = insp.timestamp;
+    const reportTimestamp = insp.processed_at || insp.timestamp;
+    if (reportTimestamp) {
+      entry.date = reportTimestamp;
     }
     if (insp.progress) {
       entry.activities = buildActivitiesFromProgress(insp.progress);
@@ -450,20 +452,51 @@ export function normalizeInsightsPayload(
         last_seen_ms: Number(r.last_seen_ms || 0)
       }))
     : [];
+  const runsById = new Map(runs.map((run) => [run.run_id, run]));
 
   const simulations = Array.isArray(raw?.simulations)
     ? raw.simulations.map((s) => ({
         simulation_id: String(s.simulation_id || s.run_id || ""),
         run_id: String(s.run_id || ""),
         first_seen_ms: Number(s.first_seen_ms || 0),
+        last_seen_ms: Number(
+          s.last_seen_ms ||
+            runsById.get(String(s.run_id || ""))?.last_seen_ms ||
+            0
+        ),
         batch_count: parseNumber(s.batch_count, 1)
       }))
+      .sort(
+        (a, b) =>
+          (b.last_seen_ms || b.first_seen_ms) -
+          (a.last_seen_ms || a.first_seen_ms)
+      )
     : [];
 
   const rawInspections = Array.isArray(raw?.inspections) ? raw.inspections : [];
-  const inspections = rawInspections
-    .map((item, idx) => normalizeInspectionItem(item, idx))
-    .sort(compareInspectionsNewest);
+  const inspectionsById = new Map();
+  rawInspections.forEach((item, idx) => {
+    const inspection = normalizeInspectionItem(item, idx);
+    const key =
+      inspection.batch_run_id && inspection.seq !== null
+        ? `${inspection.batch_run_id}#${inspection.seq}`
+        : inspection.capture_id || inspection.record_id;
+    const existing = inspectionsById.get(key);
+    const currentTimestamp =
+      parseAlertTimestampMs(inspection.processed_at) ??
+      parseAlertTimestampMs(inspection.timestamp);
+    const existingTimestamp = existing
+      ? parseAlertTimestampMs(existing.processed_at) ??
+        parseAlertTimestampMs(existing.timestamp)
+      : null;
+
+    if (!existing || (currentTimestamp ?? 0) > (existingTimestamp ?? 0)) {
+      inspectionsById.set(key, inspection);
+    }
+  });
+  const inspections = Array.from(inspectionsById.values()).sort(
+    compareInspectionsNewest
+  );
 
   const inspectionByRecordKey = new Map();
   const inspectionByCaptureId = new Map();
@@ -477,48 +510,61 @@ export function normalizeInsightsPayload(
   }
 
   const rawAlerts = Array.isArray(raw?.alerts) ? raw.alerts : [];
-  const alerts = rawAlerts
-    .map((a, idx) => {
-      const batchRunId = a.batch_run_id || null;
-      const seq = parseNumber(a.seq, null);
-      const globalSeq = parseNumber(a.global_seq, null);
-      const matched =
-        (batchRunId && seq !== null
-          ? inspectionByRecordKey.get(`${batchRunId}#${seq}`)
-          : null) || inspectionByCaptureId.get(a.capture_id);
+  const alertsById = new Map();
+  rawAlerts.forEach((a, idx) => {
+    const batchRunId = a.batch_run_id || null;
+    const seq = parseNumber(a.seq, null);
+    const globalSeq = parseNumber(a.global_seq, null);
+    const matched =
+      (batchRunId && seq !== null
+        ? inspectionByRecordKey.get(`${batchRunId}#${seq}`)
+        : null) || inspectionByCaptureId.get(a.capture_id);
 
-      const alertType = a.alert || a.type || "alert";
-      const viewpointId = a.viewpoint_id || matched?.viewpoint_id || null;
-      const roundId = a.round_id || matched?.round_id || null;
+    const alertType = a.alert || a.type || "alert";
+    const viewpointId = a.viewpoint_id || matched?.viewpoint_id || null;
+    const roundId = a.round_id || matched?.round_id || null;
 
-      // Use alerts[].timestamp strictly as actual alert generation time (never fabricate or replace missing timestamps)
-      const alertTimestamp = a.timestamp ?? a.generated_at ?? a.created_at ?? null;
+    // Use AWS generation times only; never replace missing timestamps.
+    const alertTimestamp =
+      a.timestamp ??
+      a.generated_at ??
+      a.alert_generated_at ??
+      a.created_at ??
+      null;
 
-      const uniqueAlertId =
-        batchRunId && seq !== null
-          ? `${alertType}#${batchRunId}#${seq}`
-          : `${alertType}#${a.capture_id || idx}#${globalSeq ?? seq ?? idx}`;
+    const uniqueAlertId =
+      batchRunId && seq !== null
+        ? `${alertType}#${batchRunId}#${seq}`
+        : `${alertType}#${a.capture_id || idx}#${globalSeq ?? seq ?? idx}`;
 
-      return {
-        alert_id: uniqueAlertId,
-        batch_run_id: batchRunId,
-        seq,
-        global_seq: globalSeq,
-        capture_id: a.capture_id || null,
-        type: alertType,
-        alert: alertType,
-        title: formatAlertTitle(alertType, viewpointId),
-        message: formatAlertMessage(alertType, viewpointId, roundId, matched?.reason),
-        viewpoint_id: viewpointId,
-        round_id: roundId,
-        timestamp: alertTimestamp,
-        created_at: alertTimestamp,
-        phone_status: a.status || "unknown",
-        status: "open",
-        is_active: true
-      };
-    })
-    .sort(compareAlertsNewestFirst);
+    const alert = {
+      alert_id: uniqueAlertId,
+      batch_run_id: batchRunId,
+      seq,
+      global_seq: globalSeq,
+      capture_id: a.capture_id || null,
+      type: alertType,
+      alert: alertType,
+      title: formatAlertTitle(alertType, viewpointId),
+      message: formatAlertMessage(alertType, viewpointId, roundId, matched?.reason),
+      viewpoint_id: viewpointId,
+      round_id: roundId,
+      timestamp: alertTimestamp,
+      created_at: alertTimestamp,
+      phone_status: a.status || "unknown",
+      status: "open",
+      is_active: true
+    };
+    const existing = alertsById.get(uniqueAlertId);
+    if (
+      !existing ||
+      (parseAlertTimestampMs(alert.timestamp) ?? 0) >
+        (parseAlertTimestampMs(existing.timestamp) ?? 0)
+    ) {
+      alertsById.set(uniqueAlertId, alert);
+    }
+  });
+  const alerts = Array.from(alertsById.values()).sort(compareAlertsNewestFirst);
 
   const activities = buildActivitiesFromProgress(raw?.progress);
   const progressSummary = summarizeActivities(activities);
@@ -579,7 +625,8 @@ export function normalizeInsightsPayload(
             simulationId,
             title: `Simulation ${simulationId || runId} — Full Summary Report`,
             summary: `${totalCount} total inspections across ${batchCount} batch(es) (${processed} processed, ${baseline} baseline, ${rejected} rejected, ${notInspected} not inspected, ${duplicate} duplicate) · ${alerts.length} alerts · ${progressSummary.actualPct}% latest batch progress.`,
-            createdAt: inspections[0]?.timestamp || null,
+            createdAt:
+              inspections[0]?.processed_at || inspections[0]?.timestamp || null,
             source: "aws",
             alertCount: alerts.length
           }
@@ -650,7 +697,12 @@ export async function fetchAwsInsights(
   try {
     response = await fetch(targetUrl, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Cache-Control": "no-cache, no-store, max-age=0",
+        Pragma: "no-cache"
+      },
       signal
     });
   } catch (error) {
@@ -670,7 +722,62 @@ export async function fetchAwsInsights(
     throw upstreamErr;
   }
 
-  const raw = await response.json();
+  let raw;
+  try {
+    raw = await response.json();
+  } catch {
+    const invalidResponse = new Error(
+      "AWS insights API returned invalid JSON."
+    );
+    invalidResponse.statusCode = 502;
+    throw invalidResponse;
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    const invalidResponse = new Error(
+      "AWS insights API returned an invalid response."
+    );
+    invalidResponse.statusCode = 502;
+    throw invalidResponse;
+  }
+
+  for (const field of [
+    "runs",
+    "simulations",
+    "batch_ids",
+    "inspections",
+    "alerts"
+  ]) {
+    if (!Array.isArray(raw[field])) {
+      const invalidResponse = new Error(
+        `AWS insights API returned invalid ${field} data.`
+      );
+      invalidResponse.statusCode = 502;
+      throw invalidResponse;
+    }
+  }
+
+  for (const field of ["progress", "batch_progress"]) {
+    if (
+      !raw[field] ||
+      typeof raw[field] !== "object" ||
+      Array.isArray(raw[field])
+    ) {
+      const invalidResponse = new Error(
+        `AWS insights API returned invalid ${field} data.`
+      );
+      invalidResponse.statusCode = 502;
+      throw invalidResponse;
+    }
+  }
+
+  if (!Number.isFinite(Number(raw.count)) || Number(raw.count) < 0) {
+    const invalidResponse = new Error(
+      "AWS insights API returned an invalid inspection count."
+    );
+    invalidResponse.statusCode = 502;
+    throw invalidResponse;
+  }
+
   return normalizeInsightsPayload(raw, runId, scope);
 }
 

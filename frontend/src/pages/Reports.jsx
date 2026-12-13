@@ -99,8 +99,6 @@ const Reports = () => {
           onSelectRun={setSelectedRunOption}
           simulations={data?.simulations || []}
           runs={data?.runs || []}
-          simulationId={data?.simulation_id}
-          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
@@ -225,7 +223,7 @@ const Reports = () => {
                   </td>
 
                   <td className="px-6 py-5 text-xs text-slate-600">
-                    {report.summary || "Site inspection summary"}
+                    {report.summary || "No summary was provided by AWS."}
                   </td>
 
                   <td className="px-6 py-5">

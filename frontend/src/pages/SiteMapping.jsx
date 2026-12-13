@@ -19,15 +19,6 @@ import {
   SyncStatusBadge,
 } from "../components/CloudTelemetrySections";
 
-const DEFAULT_MAP_POSITIONS = [
-  { x: 24, y: 26 },
-  { x: 50, y: 16 },
-  { x: 76, y: 26 },
-  { x: 76, y: 58 },
-  { x: 50, y: 66 },
-  { x: 24, y: 58 },
-];
-
 const SiteMapping = () => {
   const mapRef = useRef(null);
 
@@ -47,19 +38,21 @@ const SiteMapping = () => {
     refresh,
   } = useSimulation();
 
-  const awsViewpoints = (data?.viewpoints || []).map((vp, index) => {
-    const fallbackPos =
-      DEFAULT_MAP_POSITIONS[index % DEFAULT_MAP_POSITIONS.length];
-    return {
-      ...vp,
-      id: vp.viewpoint_id,
-      isAws: true,
-      x: typeof vp.x === "number" ? vp.x : fallbackPos.x,
-      y: typeof vp.y === "number" ? vp.y : fallbackPos.y,
-    };
-  });
+  const awsViewpoints = (data?.viewpoints || []).map((vp) => ({
+    ...vp,
+    id: vp.viewpoint_id,
+    isAws: true,
+    x: typeof vp.x === "number" ? vp.x : null,
+    y: typeof vp.y === "number" ? vp.y : null,
+  }));
 
   const combinedViewpoints = [...awsViewpoints, ...localViewpoints];
+  const positionedViewpoints = combinedViewpoints.filter(
+    (point) => Number.isFinite(point.x) && Number.isFinite(point.y)
+  );
+  const hasAwsMapCoordinates = awsViewpoints.some(
+    (point) => Number.isFinite(point.x) && Number.isFinite(point.y)
+  );
 
   const addViewpoint = (event) => {
     const rect = mapRef.current.getBoundingClientRect();
@@ -132,8 +125,6 @@ const SiteMapping = () => {
           onSelectRun={setSelectedRunOption}
           simulations={data?.simulations || []}
           runs={data?.runs || []}
-          simulationId={data?.simulation_id}
-          batchCount={data?.batch_count}
           activeRunId={data?.run_id}
           latestRunId={data?.latest_run_id}
           lastUpdated={lastUpdated}
@@ -304,7 +295,7 @@ const SiteMapping = () => {
               </div>
 
               {/* Viewpoint Markers */}
-              {combinedViewpoints.map((point, index) => (
+              {positionedViewpoints.map((point, index) => (
                 <button
                   key={point.id}
                   type="button"
@@ -339,7 +330,7 @@ const SiteMapping = () => {
                 </button>
               ))}
 
-              {combinedViewpoints.length === 0 && (
+              {awsViewpoints.length === 0 && localViewpoints.length === 0 && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                   <div className="rounded-xl border border-slate-200 bg-white/95 px-5 py-4 text-center shadow-sm">
                     <MapPin size={27} className="mx-auto mb-2 text-blue-600" />
@@ -356,18 +347,24 @@ const SiteMapping = () => {
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-4 text-xs text-slate-500">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-3 w-3 rounded-full bg-blue-600" />
-                  AWS Viewpoint
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-3 w-3 rounded-full bg-indigo-500" />
-                  Draft Viewpoint
-                </span>
+                {positionedViewpoints.some((point) => point.isAws) && (
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-blue-600" />
+                    AWS Viewpoint
+                  </span>
+                )}
+                {localViewpoints.length > 0 && (
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-3 w-3 rounded-full bg-indigo-500" />
+                    Draft Viewpoint
+                  </span>
+                )}
               </div>
 
               <p className="text-xs text-slate-400">
-                Illustrative site layout – viewpoint telemetry from AWS
+                {awsViewpoints.length > 0 && !hasAwsMapCoordinates
+                  ? "AWS coordinates unavailable; choose a viewpoint from the list."
+                  : "Illustrative site layout; AWS markers require coordinates."}
               </p>
             </div>
           </div>

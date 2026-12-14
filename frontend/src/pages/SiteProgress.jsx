@@ -92,10 +92,12 @@ const SiteProgress = () => {
     actualPct >= 100
       ? "Completed"
       : variance < 0
-        ? "Behind Schedule"
+        ? `${Math.abs(variance)}% Behind Schedule`
         : actualPct > 0
           ? "On / Ahead"
           : "Awaiting Data";
+  const statusIsNegative = variance < 0;
+  const statusIsPositive = variance >= 0 && actualPct > 0;
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8">
@@ -153,14 +155,32 @@ const SiteProgress = () => {
             <div
               className="relative flex h-48 w-48 items-center justify-center rounded-full"
               style={{
-                background: `conic-gradient(#2563eb ${actualPct * 3.6}deg, #e2e8f0 0deg)`,
+                background: statusIsNegative
+                  ? `conic-gradient(
+                      #2563eb 0deg ${actualPct * 3.6}deg,
+                      #dc2626 ${actualPct * 3.6}deg ${plannedPct * 3.6}deg,
+                      #e2e8f0 ${plannedPct * 3.6}deg 360deg
+                    )`
+                  : `conic-gradient(#2563eb ${actualPct * 3.6}deg, #e2e8f0 0deg)`,
               }}
             >
               <div className="flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white">
-                <span className="text-4xl font-bold text-blue-600">
-                  {actualPct}%
+                <span
+                  className={`text-4xl font-bold ${
+                    statusIsNegative
+                      ? "text-red-600"
+                      : statusIsPositive
+                        ? "text-green-600"
+                        : "text-slate-600"
+                  }`}
+                >
+                  {statusIsNegative
+                    ? `${Math.abs(variance)}%`
+                    : `${actualPct}%`}
                 </span>
-                <span className="mt-1 text-sm text-slate-500">Actual</span>
+                <span className="mt-1 text-xs text-slate-500">
+                  Actual {actualPct}% · Planned {plannedPct}%
+                </span>
               </div>
             </div>
 
@@ -171,10 +191,12 @@ const SiteProgress = () => {
                 </span>
                 <div className="mt-2">
                   <span
-                    className={`rounded-full px-4 py-2 text-sm font-medium ${
-                      variance < 0
-                        ? "bg-amber-50 text-amber-700"
-                        : "bg-blue-50 text-blue-700"
+                    className={`rounded-full px-4 py-2 text-sm font-bold ${
+                      statusIsNegative
+                        ? "bg-red-50 text-red-600"
+                        : statusIsPositive
+                          ? "bg-green-50 text-green-600"
+                          : "bg-slate-100 text-slate-600"
                     }`}
                   >
                     {statusLabel}
@@ -187,22 +209,49 @@ const SiteProgress = () => {
                   <span className="font-medium text-slate-600">
                     Actual vs Planned ({plannedPct}%)
                   </span>
-                  <span className="font-semibold text-blue-600">
-                    {actualPct}%
+                  <span
+                    className={`text-lg font-bold ${
+                      statusIsNegative ? "text-green-600" : "text-blue-600"
+                    }`}
+                  >
+                    {statusIsNegative ? "100%" : `${actualPct}%`}
                   </span>
                 </div>
                 <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-blue-600"
-                    style={{ width: `${actualPct}%` }}
-                  />
+                  {statusIsNegative ? (
+                    <div className="relative h-full">
+                      <div
+                        className="absolute left-0 h-full rounded-l-full bg-blue-600"
+                        style={{ width: `${actualPct}%` }}
+                      />
+                      <div
+                        className="absolute h-full bg-red-600"
+                        style={{
+                          left: `${actualPct}%`,
+                          width: `${Math.min(
+                            100 - actualPct,
+                            Math.abs(variance)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="h-full rounded-full bg-blue-600"
+                      style={{ width: `${actualPct}%` }}
+                    />
+                  )}
                 </div>
               </div>
 
               <p className="text-sm leading-6 text-slate-500">
                 Actual completion is {actualPct}% compared to {plannedPct}%
                 planned (schedule variance:{" "}
-                <span className="font-semibold text-slate-700">
+                <span
+                  className={`font-semibold ${
+                    variance < 0 ? "text-red-600" : "text-green-600"
+                  }`}
+                >
                   {variance >= 0 ? `+${variance}` : variance} percentage points
                 </span>
                 ).

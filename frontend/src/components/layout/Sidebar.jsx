@@ -6,7 +6,6 @@ import {
   ChartNoAxesCombined,
   FileText,
   BellRing,
-  Settings,
   Users,
   LogOut,
   X,
@@ -18,6 +17,7 @@ const adminMenuItems = [
   { name: "Dashboard", path: "/", icon: LayoutDashboard },
   { name: "Site Progress", path: "/site-progress", icon: ChartNoAxesCombined },
   { name: "Reports", path: "/reports", icon: FileText },
+  { name: "User Management", path: "/users", icon: Users },
 ];
 
 const managerMenuItems = [
@@ -26,8 +26,6 @@ const managerMenuItems = [
   { name: "Site Progress", path: "/site-progress", icon: ChartNoAxesCombined },
   { name: "Reports", path: "/reports", icon: FileText },
   { name: "Alerts", path: "/alerts", icon: BellRing },
-  { name: "Settings", path: "/settings", icon: Settings },
-  { name: "User Management", path: "/users", icon: Users },
 ];
 
 function Sidebar({ user, isOpen, onClose, onLogout }) {
@@ -127,7 +125,11 @@ function Sidebar({ user, isOpen, onClose, onLogout }) {
               </p>
 
               <p className="text-xs text-slate-400">
-                {isAdmin ? "Administrator" : "Project Manager"}
+                {isAdmin
+                  ? "Administrator"
+                  : user?.role === "sitesupervisor"
+                    ? "Site Supervisor"
+                    : "Project Manager"}
               </p>
             </div>
           </div>

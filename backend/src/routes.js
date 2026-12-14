@@ -26,7 +26,8 @@ import {
 
 import {
   authenticate,
-  projectManagerOnly
+  projectManagerOnly,
+  adminOnly
 } from "./middleware/auth.js";
 
 const router = Router();
@@ -745,6 +746,7 @@ router.get(
 // USER MANAGEMENT (Preserved)
 router.get(
   "/users",
+  adminOnly,
   asyncHandler(async (req, res) => {
     const users = await listItems(table.users);
     res.json({ items: users.map(cleanUser) });
@@ -753,14 +755,14 @@ router.get(
 
 router.post(
   "/users",
-  projectManagerOnly,
+  adminOnly,
   asyncHandler(async (req, res) => {
     const email = String(req.body.email || "").toLowerCase().trim();
 
     if (
       !email ||
       !req.body.password ||
-      !["admin", "projectmanager"].includes(req.body.role)
+      !["admin", "projectmanager", "sitesupervisor"].includes(req.body.role)
     ) {
       return res.status(400).json({
         message: "Valid email, password and role required"
@@ -790,8 +792,17 @@ router.post(
 
 router.patch(
   "/users/:id",
-  projectManagerOnly,
+  adminOnly,
   asyncHandler(async (req, res) => {
+    if (
+      req.body.role &&
+      !["admin", "projectmanager", "sitesupervisor"].includes(req.body.role)
+    ) {
+      return res.status(400).json({
+        message: "Valid role required"
+      });
+    }
+
     const fields = {
       name: req.body.name,
       active: req.body.active,
@@ -817,7 +828,7 @@ router.patch(
 
 router.delete(
   "/users/:id",
-  projectManagerOnly,
+  adminOnly,
   asyncHandler(async (req, res) => {
     if (req.params.id === req.user.id) {
       return res.status(400).json({

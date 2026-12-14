@@ -10,7 +10,6 @@ import { Link } from "react-router-dom";
 import { useSimulation } from "../context/simulationStore";
 import { formatTimestamp } from "../utils/format";
 import {
-  AiInspectionResultsCard,
   AlertsOverviewCard,
   ConnectionErrorBanner,
   LidarMonitoringCard,
@@ -77,8 +76,14 @@ export default function AdminDashboard() {
   const stats = [
     {
       title: "Site Progress",
-      value: `${actualProgress}%`,
-      description: `Latest batch · Planned ${plannedProgress}% (Variance ${variance >= 0 ? `+${variance}` : variance}%)`,
+      value:
+        variance < 0
+          ? `${Math.abs(variance)}%`
+          : actualProgress >= 100
+            ? `${actualProgress}%`
+            : `${actualProgress}%`,
+      valueColor: variance < 0 ? "text-red-600" : "text-green-600",
+      description: `Actual ${actualProgress}% · Planned ${plannedProgress}% · Variance ${variance >= 0 ? `+${variance}` : variance}%`,
       icon: TrendingUp,
       iconBg: "bg-blue-50",
       iconColor: "text-blue-600",
@@ -150,7 +155,11 @@ export default function AdminDashboard() {
                     {item.title}
                   </p>
 
-                  <h2 className="mt-3 text-3xl font-bold text-slate-900">
+                  <h2
+                    className={`mt-3 text-2xl font-bold ${
+                      item.valueColor || "text-slate-900"
+                    }`}
+                  >
                     {item.value}
                   </h2>
                 </div>
@@ -174,11 +183,8 @@ export default function AdminDashboard() {
         })}
       </div>
 
-      {/* INSPECTIONS AND SENSOR HEALTH */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <AiInspectionResultsCard inspections={data?.inspections || []} />
-        <LidarMonitoringCard lidar={data?.lidar} />
-      </div>
+      {/* SENSOR HEALTH */}
+      <LidarMonitoringCard lidar={data?.lidar} />
 
       {/* ALERTS & RECENT REPORTS */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">

@@ -11,7 +11,6 @@ const pageNames = {
   "/site-progress": "Site Progress",
   "/reports": "Reports",
   "/alerts": "Alerts",
-  "/settings": "Settings",
   "/users": "User Management",
 };
 
@@ -70,7 +69,9 @@ function Layout({ user, onLogout, children }) {
               <p className="text-xs text-slate-400">
                 {user?.role === "admin"
                   ? "Administrator"
-                  : "Project Manager"}
+                  : user?.role === "sitesupervisor"
+                    ? "Site Supervisor"
+                    : "Project Manager"}
               </p>
             </div>
 

@@ -21,3 +21,5 @@ export const allowRoles = (...roles) => (req, res, next) => {
   next();
 };
 export const projectManagerOnly = allowRoles("projectmanager");
+export const siteSupervisorOnly = allowRoles("sitesupervisor");
+export const adminOnly = allowRoles("admin");

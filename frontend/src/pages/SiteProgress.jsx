@@ -553,24 +553,51 @@ const SiteProgress = () => {
             </div>
           ) : (
             <div className="relative ml-3 space-y-6 border-l-2 border-slate-200 pl-7">
-              {rounds.map((round) => (
-                <div key={round.round_id} className="relative">
-                  <span className="absolute -left-[35px] top-1 h-4 w-4 rounded-full border-4 border-blue-100 bg-blue-600" />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-slate-800">
-                      Round {String(round.round_id).toUpperCase()}
-                    </p>
-                    <span className="text-xs text-slate-400">
-                      {formatTimestamp(round.date)}
-                    </span>
+              {rounds.map((round) => {
+                const roundActualPct = Math.min(
+                  100,
+                  Math.max(0, Number(round.actual_pct ?? 0))
+                );
+                const roundPlannedPct = Math.min(
+                  100,
+                  Math.max(0, Number(round.planned_pct ?? 0))
+                );
+
+                return (
+                  <div key={round.round_id} className="relative">
+                    <span className="absolute -left-[35px] top-1 h-4 w-4 rounded-full border-4 border-blue-100 bg-blue-600" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-slate-800">
+                        Round {String(round.round_id).toUpperCase()}
+                      </p>
+                      <span className="text-xs text-slate-400">
+                        {formatTimestamp(round.date)}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-slate-500">
+                        Alerts linked: {round.alert_ids?.length || 0}
+                      </p>
+                      <p className="text-xs font-medium text-slate-600">
+                        Actual: {roundActualPct}% · Planned: {roundPlannedPct}%
+                      </p>
+                    </div>
+                    <div
+                      className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"
+                      role="progressbar"
+                      aria-label={`Round ${String(round.round_id).toUpperCase()} actual progress`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={roundActualPct}
+                    >
+                      <div
+                        className="h-full rounded-full bg-blue-600 transition-all"
+                        style={{ width: `${roundActualPct}%` }}
+                      />
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Captures: {round.counters?.total ?? 0} · Actual:{" "}
-                    {round.actual_pct ?? 0}% · Alerts linked:{" "}
-                    {round.alert_ids?.length || 0}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
